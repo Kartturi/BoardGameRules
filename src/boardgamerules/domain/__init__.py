@@ -20,6 +20,9 @@ from boardgamerules.domain.enums import (
 )
 from boardgamerules.domain.exceptions import (
     AiGenerationError,
+    AuthenticationError,
+    AuthorizationError,
+    AuthProviderUnavailableError,
     BoardGameRulesError,
     DomainValidationError,
     ExternalRuleFetchError,
@@ -36,6 +39,9 @@ from boardgamerules.domain.validators import compute_pdf_sha256, normalize_game_
 __all__ = [
     "AiGenerationError",
     "AiRuleGenerator",
+    "AuthProviderUnavailableError",
+    "AuthenticationError",
+    "AuthorizationError",
     "BoardGameRulesError",
     "DomainValidationError",
     "ExternalRuleFetchError",

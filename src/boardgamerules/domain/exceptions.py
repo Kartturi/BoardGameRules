@@ -41,3 +41,15 @@ class StorageOperationError(BoardGameRulesError):
 
 class AiGenerationError(BoardGameRulesError):
     pass
+
+
+class AuthenticationError(BoardGameRulesError):
+    pass
+
+
+class AuthorizationError(BoardGameRulesError):
+    pass
+
+
+class AuthProviderUnavailableError(BoardGameRulesError):
+    pass

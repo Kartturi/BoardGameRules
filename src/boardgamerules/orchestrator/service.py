@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+import weakref
 
 from boardgamerules.domain.ai import QuickRecap
 from boardgamerules.domain.contracts import (
@@ -41,7 +42,7 @@ logger = logging.getLogger(__name__)
 # RuleOrchestrator acts as a simplified entry-point (Facade) hiding multi-database, vector store,
 # web search, and LLM complexity. It coordinates a Chain of Responsibility across three tiers:
 # Tier 1 checks local cache (MongoDB/Qdrant); if missing, Tier 2 attempts online search and
-# PDF ingestion; if unavailable, Tier 3 falls back to schema-constrained generative AI.
+# PDF ingestion; if unavailable, Tier 3 falls back to AI-generated rules in a fixed format.
 class RuleOrchestrator:
     def __init__(self, dependencies: OrchestratorDependencies) -> None:
         self._manual_repo: GameManualRepository = dependencies.manual_repo
@@ -53,7 +54,9 @@ class RuleOrchestrator:
             pdf_extractor=dependencies.pdf_extractor,
             chunking_config=dependencies.chunking_config,
         )
-        self._resolution_locks: dict[str, asyncio.Lock] = {}
+        self._resolution_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
+            weakref.WeakValueDictionary()
+        )
 
     # CONCEPT: [System Design] Single-Flight Per-Key Concurrency Lock
     # When multiple concurrent requests demand the same uncached game rulebook simultaneously,
@@ -85,7 +88,7 @@ class RuleOrchestrator:
                 )
                 return ResolvedRules(manual=existing_locked, from_cache=True)
 
-            return await self._fetch_or_fallback_rules(game_id=game_id, clean_title=clean_title)
+            return await self._fetch_or_fallback_rules(game_id=game_id, game_title=clean_title)
 
     async def generate_quick_recap(self, game_title: str, top_k: int = 8) -> QuickRecap:
         _validate_top_k(top_k)
@@ -185,10 +188,10 @@ class RuleOrchestrator:
     async def _fetch_or_fallback_rules(
         self,
         game_id: str,
-        clean_title: str,
+        game_title: str,
     ) -> ResolvedRules:
         try:
-            return await self._fetch_internet_rules(game_id, clean_title)
+            return await self._resolve_via_internet_fetch(game_id, game_title)
         except (RulebookNotFoundError, ExternalRuleFetchError, RagIngestionError) as exc:
             should_cache = isinstance(exc, RulebookNotFoundError)
             logger.warning(
@@ -201,17 +204,16 @@ class RuleOrchestrator:
             )
             return await self._resolve_via_ai_fallback(
                 game_id=game_id,
-                game_title=clean_title,
+                game_title=game_title,
                 persist=should_cache,
             )
 
-    async def _fetch_internet_rules(
+    async def _resolve_via_internet_fetch(
         self,
         game_id: str,
-        clean_title: str,
+        game_title: str,
     ) -> ResolvedRules:
-        fetched = await self._rulebook_fetcher.fetch_rulebook(clean_title)
-        content_sha256 = fetched.content_sha256
+        fetched = await self._rulebook_fetcher.fetch_rulebook(game_title)
         chunks = await ingest_pdf_rulebook(
             game_id=game_id,
             pdf_bytes=fetched.pdf_bytes,
@@ -228,7 +230,7 @@ class RuleOrchestrator:
             source_url_or_path=fetched.source_url,
             bgg_id=fetched.bgg_id,
             product_code=fetched.product_code,
-            content_sha256=content_sha256,
+            content_sha256=fetched.content_sha256,
         )
         await self._manual_repo.save_manual(manual)
         logger.info(

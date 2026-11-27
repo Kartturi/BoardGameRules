@@ -5,8 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
-from boardgamerules.domain import DomainValidationError
 from boardgamerules.rag import (
     DeterministicEmbeddingProvider,
     GeminiEmbeddingProvider,
@@ -85,18 +85,16 @@ def test_should_fail_fast_when_any_required_env_var_is_missing(missing_key: str)
     incomplete_env = {k: v for k, v in _VALID_ENV.items() if k != missing_key}
 
     # Act / Assert
-    with pytest.raises(
-        DomainValidationError, match=f"{missing_key} environment variable is required"
-    ):
+    with pytest.raises(ValidationError, match=missing_key.lower()):
         RagSettings.from_env(incomplete_env)
 
 
 def test_should_raise_validation_error_when_rag_settings_values_are_invalid() -> None:
     # Act / Assert
-    with pytest.raises(DomainValidationError, match="QDRANT_VECTOR_SIZE"):
+    with pytest.raises(ValidationError, match="qdrant_vector_size"):
         RagSettings.from_env({**_VALID_ENV, "QDRANT_VECTOR_SIZE": "not-a-number"})
 
-    with pytest.raises(DomainValidationError, match="qdrant_vector_size"):
+    with pytest.raises(ValidationError, match="qdrant_vector_size"):
         RagSettings(
             qdrant_url=":memory:",
             qdrant_collection_name="rulebook_chunks",

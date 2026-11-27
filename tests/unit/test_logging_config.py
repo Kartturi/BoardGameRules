@@ -10,8 +10,8 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
-from boardgamerules.domain.exceptions import DomainValidationError
 from boardgamerules.logging_config import (
     _NOISY_THIRD_PARTY_LOGGERS,
     ConsoleLogFormatter,
@@ -66,12 +66,12 @@ def test_should_load_logging_settings_with_defaults_and_env_overrides(tmp_path: 
         ("INFO", ""),
     ],
 )
-def test_should_raise_domain_validation_error_when_log_level_or_format_is_invalid(
+def test_should_raise_validation_error_when_log_level_or_format_is_invalid(
     level: str,
     log_format: str,
 ) -> None:
     # Arrange / Act / Assert
-    with pytest.raises(DomainValidationError):
+    with pytest.raises(ValidationError):
         LoggingSettings(level=level, log_format=log_format)
 
 

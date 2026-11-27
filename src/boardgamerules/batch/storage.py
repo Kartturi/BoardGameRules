@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from pathlib import Path
+import os
+import uuid
+from pathlib import Path, PurePosixPath
 
 from boardgamerules.domain.contracts import PdfStorage
-from boardgamerules.domain.exceptions import StorageOperationError
+from boardgamerules.domain.exceptions import DomainValidationError, StorageOperationError
 from boardgamerules.domain.validators import validate_safe_file_key
 
 _INCOMING_DIR_NAME = "incoming"
@@ -34,6 +36,17 @@ class LocalPdfStorage(PdfStorage):
     async def read_pdf_bytes(self, file_key: str) -> bytes:
         source_path = self._resolve_safe_path(file_key)
         return await asyncio.to_thread(self._read_file, source_path, file_key)
+
+    async def save_incoming_pdf(self, file_key: str, pdf_bytes: bytes) -> None:
+        if not pdf_bytes:
+            raise DomainValidationError("pdf_bytes cannot be empty.")
+        _require_incoming_pdf_key(file_key)
+        destination = self._resolve_safe_path(file_key)
+        await asyncio.to_thread(self._write_file_atomically, destination, pdf_bytes, file_key)
+        logger.debug(
+            "Saved incoming PDF file",
+            extra={"file_key": file_key, "byte_count": len(pdf_bytes)},
+        )
 
     async def move_to_processed(self, file_key: str) -> None:
         await self._move_to_folder(file_key, self._processed_dir)
@@ -104,6 +117,33 @@ class LocalPdfStorage(PdfStorage):
                 f"Failed to move PDF '{source_path.name}' to '{destination}': {exc}"
             ) from exc
 
+    def _write_file_atomically(
+        self,
+        destination: Path,
+        pdf_bytes: bytes,
+        file_key: str,
+    ) -> None:
+        temp_path = destination.parent / f".{destination.name}.{uuid.uuid4().hex[:8]}.tmp"
+        try:
+            temp_path.write_bytes(pdf_bytes)
+            # Use os.link instead of replace() so writing fails atomically if destination exists.
+            os.link(temp_path, destination)
+        except FileExistsError as exc:
+            raise StorageOperationError(f"PDF file '{file_key}' already exists.") from exc
+        except OSError as exc:
+            raise StorageOperationError(f"Failed to write PDF '{file_key}': {exc}") from exc
+        finally:
+            temp_path.unlink(missing_ok=True)
+
 
 def _is_pdf_file(entry: Path) -> bool:
     return not entry.is_symlink() and entry.is_file() and entry.suffix.lower() == ".pdf"
+
+
+def _require_incoming_pdf_key(file_key: str) -> None:
+    validate_safe_file_key(file_key)
+    parts = PurePosixPath(file_key).parts
+    if len(parts) != 2 or parts[0] != _INCOMING_DIR_NAME or not parts[1].lower().endswith(".pdf"):
+        raise DomainValidationError(
+            "Incoming PDF file_key must match 'incoming/<filename>.pdf' without subdirectories."
+        )

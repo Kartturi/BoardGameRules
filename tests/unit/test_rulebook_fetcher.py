@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import httpx
 import pymupdf
 import pytest
+from pydantic import ValidationError
 
 from boardgamerules.domain.exceptions import (
     DomainValidationError,
@@ -64,7 +65,7 @@ def test_should_load_and_validate_fetcher_settings_from_env(tmp_path: Path) -> N
     assert settings.gemini_search_model == "gemini-2.5-flash"
     assert "secret-key" not in repr(settings)
 
-    with pytest.raises(DomainValidationError):
+    with pytest.raises(ValidationError):
         FetcherSettings(http_timeout_seconds=0.0)
 
 

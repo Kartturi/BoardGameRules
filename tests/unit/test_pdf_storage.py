@@ -61,3 +61,32 @@ async def test_should_ignore_symlinks_and_reject_unsafe_or_missing_keys_in_local
 
     with pytest.raises(StorageOperationError, match="does not exist"):
         await storage.read_pdf_bytes("incoming/nonexistent.pdf")
+
+
+@pytest.mark.anyio
+async def test_should_atomically_save_incoming_pdf_and_reject_invalid_keys_or_overwrites(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    storage = LocalPdfStorage(base_dir=tmp_path)
+    pdf_bytes = b"%PDF-1.7 sample rulebook content"
+
+    # Act
+    await storage.save_incoming_pdf("incoming/catan-12345678.pdf", pdf_bytes)
+    loaded = await storage.read_pdf_bytes("incoming/catan-12345678.pdf")
+
+    # Assert
+    assert loaded == pdf_bytes
+    assert list((tmp_path / "incoming").glob("*.tmp")) == []
+
+    with pytest.raises(StorageOperationError, match="already exists"):
+        await storage.save_incoming_pdf("incoming/catan-12345678.pdf", pdf_bytes)
+
+    with pytest.raises(DomainValidationError):
+        await storage.save_incoming_pdf("incoming/sub/nested.pdf", pdf_bytes)
+
+    with pytest.raises(DomainValidationError):
+        await storage.save_incoming_pdf("processed/catan.pdf", pdf_bytes)
+
+    with pytest.raises(DomainValidationError):
+        await storage.save_incoming_pdf("incoming/catan.pdf", b"")

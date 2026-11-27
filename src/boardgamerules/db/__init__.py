@@ -24,6 +24,7 @@ from boardgamerules.db.mongo import (
     MongoPendingPdfRepository,
     MongoUserHistoryRepository,
     MongoUserRepository,
+    open_nosql_repository,
 )
 
 __all__ = [
@@ -42,6 +43,7 @@ __all__ = [
     "history_entry_to_document",
     "manual_from_document",
     "manual_to_document",
+    "open_nosql_repository",
     "pending_pdf_from_document",
     "pending_pdf_to_document",
     "user_from_document",

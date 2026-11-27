@@ -96,6 +96,9 @@ class _StubRagEngine(RagEngine):
     ) -> tuple[RuleChunk, ...]:
         return ()
 
+    async def list_game_chunks(self, game_id: str) -> tuple[RuleChunk, ...]:
+        return ()
+
     async def delete_game_chunks(self, game_id: str) -> None:
         pass
 
@@ -150,6 +153,9 @@ class _StubPdfStorage(PdfStorage):
 
     async def read_pdf_bytes(self, file_key: str) -> bytes:
         return b"%PDF-1.7"
+
+    async def save_incoming_pdf(self, file_key: str, pdf_bytes: bytes) -> None:
+        pass
 
     async def move_to_processed(self, file_key: str) -> None:
         pass

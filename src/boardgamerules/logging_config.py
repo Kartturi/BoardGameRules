@@ -5,14 +5,12 @@ from __future__ import annotations
 import json
 import logging
 import sys
-from collections.abc import Mapping
-from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import TextIO
 
-from boardgamerules.domain.exceptions import DomainValidationError
-from boardgamerules.env_loader import DEFAULT_DOTENV_PATH, load_env_vars, read_optional_env
+from pydantic import AliasChoices, Field, field_validator
+
+from boardgamerules.config import BaseAppSettings
 
 _VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 _VALID_LOG_FORMATS = frozenset({"console", "json"})
@@ -29,31 +27,35 @@ _NOISY_THIRD_PARTY_LOGGERS = ("httpx", "httpcore", "pymongo", "urllib3", "google
 # the app writes logs directly to standard streams (stderr for local console, stdout for
 # GCP JSON). Cloud Run automatically reads every JSON line from stdout and turns fields like
 # "severity", "message", and "game_id" into searchable entries in GCP Cloud Logging.
-@dataclass(frozen=True)
-class LoggingSettings:
-    level: str = "INFO"
-    log_format: str = "console"
+class LoggingSettings(BaseAppSettings):
+    level: str = Field(
+        default="INFO",
+        validation_alias=AliasChoices("LOG_LEVEL", "level"),
+    )
+    log_format: str = Field(
+        default="console",
+        validation_alias=AliasChoices("LOG_FORMAT", "log_format"),
+    )
 
-    def __post_init__(self) -> None:
-        if self.level not in _VALID_LOG_LEVELS:
-            raise DomainValidationError(
-                f"LOG_LEVEL must be one of {sorted(_VALID_LOG_LEVELS)}, got '{self.level}'."
-            )
-        if self.log_format not in _VALID_LOG_FORMATS:
-            raise DomainValidationError(
-                f"LOG_FORMAT must be one of {sorted(_VALID_LOG_FORMATS)}, got '{self.log_format}'."
-            )
-
+    @field_validator("level", mode="before")
     @classmethod
-    def from_env(
-        cls,
-        environ: Mapping[str, str] | None = None,
-        dotenv_path: Path = DEFAULT_DOTENV_PATH,
-    ) -> LoggingSettings:
-        env = load_env_vars(environ, dotenv_path)
-        raw_level = read_optional_env(env, "LOG_LEVEL") or "INFO"
-        raw_format = read_optional_env(env, "LOG_FORMAT") or "console"
-        return cls(level=raw_level.upper(), log_format=raw_format.lower())
+    def _validate_level(cls, value: object) -> str:
+        normalized = str(value).strip().upper()
+        if normalized not in _VALID_LOG_LEVELS:
+            raise ValueError(
+                f"LOG_LEVEL must be one of {sorted(_VALID_LOG_LEVELS)}, got '{value}'."
+            )
+        return normalized
+
+    @field_validator("log_format", mode="before")
+    @classmethod
+    def _validate_log_format(cls, value: object) -> str:
+        normalized = str(value).strip().lower()
+        if normalized not in _VALID_LOG_FORMATS:
+            raise ValueError(
+                f"LOG_FORMAT must be one of {sorted(_VALID_LOG_FORMATS)}, got '{value}'."
+            )
+        return normalized
 
 
 # CONCEPT: [Design Pattern] Strategy Pattern (Pluggable Log Formatters)
@@ -63,11 +65,13 @@ class LoggingSettings:
 class ConsoleLogFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         timestamp = datetime.fromtimestamp(record.created).strftime("%Y-%m-%d %H:%M:%S")
-        message = _single_line(record.getMessage())
+        message = _escape_newlines(record.getMessage())
         base = f"{timestamp} | {record.levelname:<8} | {record.name} | {message}"
         extras = _extract_extra_fields(record)
         if extras:
-            pairs = " ".join(f"{k}={_single_line(str(v))}" for k, v in sorted(extras.items()))
+            pairs = " ".join(
+                f"{key}={_escape_newlines(str(value))}" for key, value in sorted(extras.items())
+            )
             base = f"{base} | {pairs}"
         if record.exc_info:
             return f"{base}\n{self.formatException(record.exc_info)}"
@@ -88,10 +92,6 @@ class GcpJsonLogFormatter(logging.Formatter):
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
         return json.dumps(payload, default=str, ensure_ascii=False)
-
-
-class _ManagedStreamHandler(logging.StreamHandler[TextIO]):
-    _boardgamerules_managed = True
 
 
 def configure_logging(
@@ -117,6 +117,10 @@ def configure_logging(
         logging.getLogger(logger_name).setLevel(noisy_level)
 
 
+class _ManagedStreamHandler(logging.StreamHandler[TextIO]):
+    _boardgamerules_managed = True
+
+
 def _extract_extra_fields(record: logging.LogRecord) -> dict[str, object]:
     return {
         key: value
@@ -125,5 +129,5 @@ def _extract_extra_fields(record: logging.LogRecord) -> dict[str, object]:
     }
 
 
-def _single_line(text: str) -> str:
+def _escape_newlines(text: str) -> str:
     return text.replace("\r", "\\r").replace("\n", "\\n")

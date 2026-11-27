@@ -16,7 +16,7 @@ from boardgamerules.domain.user import SavedUserEntry, UserProfile
 # on external LLM generation, embedding APIs, and vector searches. Using async def contracts
 # allows a single GCP Cloud Run container's event loop to serve hundreds of concurrent users
 # waiting on I/O without blocking OS threads or spinning up costly extra containers, and
-# enables parallel I/O fan-out via asyncio.gather().
+# enables running several network calls at the same time via asyncio.gather().
 #
 # CONCEPT: [Design Pattern] Explicit Abstract Base Class (ABC) Ports (Hexagonal Architecture)
 # Defining abstract base classes in the inner domain layer without importing concrete drivers
@@ -81,7 +81,7 @@ class UserHistoryRepository(ABC):
 
 # CONCEPT: [Design Pattern] Composite Interface Facade
 # Combining the 4 segregated repository interfaces into a single composite NoSqlRepository
-# interface lets the DI container pass one unified database adapter when needed, while
+# interface lets application wiring code pass one unified database adapter when needed, while
 # individual consumers still type-hint only the narrow sub-interface they require.
 class NoSqlRepository(
     UserRepository,
@@ -95,7 +95,7 @@ class NoSqlRepository(
 
 # CONCEPT: [AI Engineering] Retrieval-Augmented Generation (RAG) Vector Port
 # Decouples the vector store (Qdrant) from the rest of the application. The RAG port only
-# indexes, searches, and deletes RuleChunks scoped by canonical game_id metadata filters.
+# indexes, searches, and deletes RuleChunks filtered by a game's standardized game_id.
 class RagEngine(ABC):
     @abstractmethod
     async def index_chunks(self, chunks: Sequence[RuleChunk]) -> None: ...
@@ -107,6 +107,9 @@ class RagEngine(ABC):
         query: str,
         top_k: int = 5,
     ) -> tuple[RuleChunk, ...]: ...
+
+    @abstractmethod
+    async def list_game_chunks(self, game_id: str) -> tuple[RuleChunk, ...]: ...
 
     @abstractmethod
     async def delete_game_chunks(self, game_id: str) -> None: ...
@@ -138,15 +141,18 @@ class AiRuleGenerator(ABC):
 
 
 # CONCEPT: [System Design] Cloud-Agnostic Blob Storage Abstraction
-# Cloud Run containers have ephemeral filesystems. Abstracting PDF file operations behind
-# PdfStorage lets local development use a local directory while GCP Cloud Run Jobs use a
-# Google Cloud Storage (GCS) bucket with zero changes to the batch ingestion logic.
+# Cloud Run containers have temporary disk storage that gets wiped whenever a container stops.
+# Abstracting PDF file operations behind PdfStorage lets local development use a local directory
+# while GCP Cloud Run Jobs use a Google Cloud Storage (GCS) bucket with zero changes to batch logic.
 class PdfStorage(ABC):
     @abstractmethod
     async def list_unprocessed_keys(self) -> tuple[str, ...]: ...
 
     @abstractmethod
     async def read_pdf_bytes(self, file_key: str) -> bytes: ...
+
+    @abstractmethod
+    async def save_incoming_pdf(self, file_key: str, pdf_bytes: bytes) -> None: ...
 
     @abstractmethod
     async def move_to_processed(self, file_key: str) -> None: ...

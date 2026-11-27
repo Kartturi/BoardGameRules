@@ -134,8 +134,49 @@ def test_should_validate_inputs_and_translate_qdrant_driver_errors() -> None:
     with pytest.raises(DomainValidationError, match="top_k"):
         asyncio.run(failing_engine.search_chunks("catan", "query", top_k=0))
 
-    with pytest.raises(RagIngestionError, match="Qdrant indexing failed"):
+    with pytest.raises(RagIngestionError, match="Failed to initialize Qdrant collection"):
         asyncio.run(failing_engine.index_chunks((chunk,)))
 
     with pytest.raises(StorageOperationError, match="Qdrant search failed"):
         asyncio.run(failing_engine.search_chunks("catan", "query"))
+
+
+@pytest.mark.anyio
+async def test_should_list_game_chunks_in_page_and_chunk_id_order() -> None:
+    # Arrange
+    embedder = DeterministicEmbeddingProvider(vector_size=16)
+    page2 = RuleChunk(
+        chunk_id="catan-p2-c0002",
+        game_id="catan",
+        text="Page 2 trading rules.",
+        page_number=2,
+        section_title="Trading",
+    )
+    page1 = RuleChunk(
+        chunk_id="catan-p1-c0001",
+        game_id="catan",
+        text="Page 1 setup rules.",
+        page_number=1,
+        section_title="Setup",
+    )
+    other_game = RuleChunk(
+        chunk_id="azul-p1-c0001",
+        game_id="azul",
+        text="Azul tile drafting.",
+        page_number=1,
+        section_title="Setup",
+    )
+    client = AsyncQdrantClient(location=":memory:")
+    try:
+        engine = QdrantRagEngine(client=client, embedder=embedder, vector_size=16)
+        await engine.index_chunks((page2, other_game, page1))
+
+        # Act
+        listed = await engine.list_game_chunks("catan")
+        missing = await engine.list_game_chunks("scythe")
+
+        # Assert
+        assert listed == (page1, page2)
+        assert missing == ()
+    finally:
+        await client.close()

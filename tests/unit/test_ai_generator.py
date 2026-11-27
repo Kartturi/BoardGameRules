@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from boardgamerules.ai import (
     AiSettings,
@@ -108,7 +109,7 @@ def test_should_raise_validation_error_when_ai_settings_values_are_invalid(
     expected_match: str,
 ) -> None:
     # Arrange / Act / Assert
-    with pytest.raises(DomainValidationError, match=expected_match):
+    with pytest.raises(ValidationError, match=expected_match):
         AiSettings(**kwargs)
 
 
