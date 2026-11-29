@@ -93,7 +93,7 @@ Before presenting the plan to the user, challenge it with a dedicated **Devil's 
 Once the user accepts the design:
 
 1. **Write Tests First**: Implement unit tests in `tests/` following the AAA (Arrange-Act-Assert) pattern.
-2. **Implement Solution**: Write clean, immutable code in `src/boardgamerules/` with `# CONCEPT:` annotations and run `uv run python scripts/collect_concepts.py`.
+2. **Implement Solution**: Write clean, immutable code in `src/boardgamerules/` adhering to the Stepdown Rule (primary public classes and services at the top, supporting adapters/managers in the middle, and low-level private helpers at the bottom), with `# CONCEPT:` annotations and run `uv run python scripts/collect_concepts.py`.
 3. **Run Quality Checks**:
    ```bash
    uv run pytest

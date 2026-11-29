@@ -67,9 +67,10 @@ The primary goal is **high human readability and maintainability**. Code is read
 
 ### 1.9 Module Organization (Stepdown Rule / Newspaper Metaphor)
 - Arrange modules like a newspaper article: high-level summary at the top, low-level details at the bottom.
-- **Top of the file**: Module docstring, imports, logger, primary domain classes/dataclasses, and public API functions.
+- **Top of the file**: Module docstring, imports, logger, public data models/DTOs, and the **primary public service/entry-point class** (e.g., `AuthService`, `ManualUploadService`).
+- **Middle of the file**: Secondary collaborating classes, token managers, or client adapters.
 - **Bottom of the file**: Low-level private helper functions (prefixed with `_`), internal regex patterns, and implementation-detail parsers.
-- Readers should be able to understand what a file provides and its main public contract without scrolling through private helpers.
+- Readers should immediately see what a file provides and its main public contract without scrolling past supporting components or private helpers.
 
 ---
 
