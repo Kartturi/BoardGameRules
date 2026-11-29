@@ -30,6 +30,8 @@ uv run ruff check .
    - **Clean Code (`AGENTS.md`)**:
      - Meaningful, intention-revealing names (verbs for functions, nouns for entities)
      - Small, single-responsibility functions with lean signatures (1–3 args)
+     - **Composed Method Pattern & SLAP**: High-level orchestrators read like a table of contents, delegating low-level parsing/builders to focused private helpers
+     - **Three-Tier Stepdown Rule**: Primary public service classes and DTOs at the top, supporting adapters/managers in the middle, private low-level helpers at the bottom
      - Strict Command-Query Separation (CQS) and immutability (`@dataclass(frozen=True)`)
      - Domain-specific exceptions instead of silent `None`/`False` returns
      - Centralized logging compliance (`logging.getLogger(__name__)` with `extra={...}` in I/O/service modules, no `print()` for operational logs, no logging in pure `domain/`, log errors once at the boundary, never log secrets/PII)

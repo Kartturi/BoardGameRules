@@ -19,8 +19,9 @@ The primary goal is **high human readability and maintainability**. Code is read
 - **No `_and_` in function names**: If a function name needs `_and_` (like `_extract_index_and_register_manual`), it is doing too many things—split each step into its own single-purpose function.
 - **Disambiguate shadowing imports**: Never import third-party modules that collide with Python built-in module names (e.g., avoid bare `from google.genai import types`; always alias to an explicit, intention-revealing name like `from google.genai import types as genai_types`).
 
-### 1.2 Small, Focused Functions (Single Responsibility)
+### 1.2 Small, Focused Functions (Single Responsibility & Composed Method)
 - Each function should do **one thing well**.
+- **Composed Method Pattern (Single Level of Abstraction)**: High-level entry-point functions and public service methods should read like an executive table of contents (e.g. prepare inputs -> execute/persist -> log & return in 4–8 lines), delegating low-level parsing, validation, hash computation, and error recovery to focused private helper functions.
 - If a function has multiple levels of abstraction, extract sub-steps into helper functions with descriptive names.
 - Keep function signatures lean (typically 1 to 3 arguments). Group related arguments into dedicated dataclasses if needed.
 

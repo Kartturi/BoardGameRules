@@ -59,39 +59,53 @@ class ManualUploadService:
         edition: str,
         pdf_bytes: bytes,
     ) -> PendingPdfManual:
+        pending = self._build_pending_manual(game_title, edition, pdf_bytes)
+        await self._persist_pending_manual(pending, pdf_bytes)
+        self._log_queued_upload(pending, len(pdf_bytes))
+        return pending
+
+    def _build_pending_manual(
+        self,
+        game_title: str,
+        edition: str,
+        pdf_bytes: bytes,
+    ) -> PendingPdfManual:
         clean_title = _validate_text_field(game_title, "game_title", _MAX_GAME_TITLE_LENGTH)
         clean_edition = _validate_text_field(edition, "edition", _MAX_EDITION_LENGTH)
         self._validate_pdf_bytes(pdf_bytes)
 
         game_id = normalize_game_id(clean_title)
         file_key = f"incoming/{game_id}-{uuid.uuid4().hex[:8]}.pdf"
-        content_sha256 = compute_pdf_sha256(pdf_bytes)
-
-        pending = PendingPdfManual(
+        return PendingPdfManual(
             pending_id=f"pdf-{uuid.uuid4().hex[:12]}",
             file_key=file_key,
             game_title=clean_title,
             edition=clean_edition,
-            content_sha256=content_sha256,
+            content_sha256=compute_pdf_sha256(pdf_bytes),
             status=PendingPdfStatus.PENDING,
         )
-        await self._pending_repo.save_pending_pdf(pending)
 
+    async def _persist_pending_manual(
+        self,
+        pending: PendingPdfManual,
+        pdf_bytes: bytes,
+    ) -> None:
+        await self._pending_repo.save_pending_pdf(pending)
         try:
-            await self._pdf_storage.save_incoming_pdf(file_key, pdf_bytes)
+            await self._pdf_storage.save_incoming_pdf(pending.file_key, pdf_bytes)
         except Exception as exc:
             await self._mark_upload_failed(pending, f"Storage write failed: {type(exc).__name__}")
             raise
 
+    def _log_queued_upload(self, pending: PendingPdfManual, byte_count: int) -> None:
         logger.info(
             "Queued uploaded PDF manual for batch ingestion",
             extra={
-                "game_id": game_id,
-                "file_key": file_key,
-                "byte_count": len(pdf_bytes),
+                "game_id": normalize_game_id(pending.game_title),
+                "file_key": pending.file_key,
+                "byte_count": byte_count,
             },
         )
-        return pending
 
     def _validate_pdf_bytes(self, pdf_bytes: bytes) -> None:
         if not pdf_bytes:
@@ -133,11 +147,22 @@ class UploadSizeLimitMiddleware:
             await self._app(scope, receive, send)
             return
 
-        content_length = _parse_max_content_length(scope)
-        if content_length is not None and content_length > self._max_request_bytes:
+        if self._is_content_length_exceeded(scope):
             await _send_payload_too_large(scope, receive, send)
             return
 
+        await self._forward_with_streaming_guard(scope, receive, send)
+
+    def _is_content_length_exceeded(self, scope: Scope) -> bool:
+        content_length = _parse_max_content_length(scope)
+        return content_length is not None and content_length > self._max_request_bytes
+
+    async def _forward_with_streaming_guard(
+        self,
+        scope: Scope,
+        receive: Receive,
+        send: Send,
+    ) -> None:
         received_bytes = 0
         response_started = False
 

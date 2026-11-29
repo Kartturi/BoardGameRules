@@ -88,14 +88,22 @@ class AuthService:
         if self._settings.auth_mode != AuthMode.DEV_LOCAL:
             raise AuthorizationError("Local developer login is disabled when AUTH_MODE=google.")
 
+        identity = self._build_dev_local_identity(email, display_name)
+        profile = await self._upsert_user(
+            google_sub=identity.google_sub,
+            email=identity.email,
+            display_name=identity.display_name,
+        )
+        return self._issue_session(profile, auth_mode=AuthMode.DEV_LOCAL)
+
+    def _build_dev_local_identity(self, email: str, display_name: str) -> VerifiedGoogleIdentity:
         normalized_email = _normalize_email(email)
         clean_display_name = _require_clean_display_name(display_name)
-        profile = await self._upsert_user(
+        return VerifiedGoogleIdentity(
             google_sub=f"dev-local:{normalized_email}",
             email=normalized_email,
             display_name=clean_display_name,
         )
-        return self._issue_session(profile, auth_mode=AuthMode.DEV_LOCAL)
 
     async def get_authenticated_user(self, token: str) -> UserProfile:
         user_id = self._token_manager.verify_token(token)
@@ -117,17 +125,28 @@ class AuthService:
     ) -> UserProfile:
         existing = await self._user_repo.get_user_by_google_sub(google_sub)
         if existing is not None:
-            if existing.email == email and existing.display_name == display_name:
-                return existing
-            updated = replace(existing, email=email, display_name=display_name)
-            await self._user_repo.save_user(updated)
-            return updated
+            return await self._update_user_if_changed(
+                existing, email=email, display_name=display_name
+            )
 
         return await self._create_user_profile(
             google_sub=google_sub,
             email=email,
             display_name=display_name,
         )
+
+    async def _update_user_if_changed(
+        self,
+        existing: UserProfile,
+        *,
+        email: str,
+        display_name: str,
+    ) -> UserProfile:
+        if existing.email == email and existing.display_name == display_name:
+            return existing
+        updated = replace(existing, email=email, display_name=display_name)
+        await self._user_repo.save_user(updated)
+        return updated
 
     async def _create_user_profile(
         self,

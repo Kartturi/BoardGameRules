@@ -87,10 +87,31 @@ def create_app(
     dependencies: AppDependencies | None = None,
     settings: ApiSettings | None = None,
 ) -> FastAPI:
-    resolved_settings = (
-        dependencies.settings if dependencies is not None else (settings or ApiSettings.from_env())
+    resolved_settings = _resolve_api_settings(dependencies, settings)
+    app = FastAPI(
+        title="BoardGameRules API",
+        version="0.1.0",
+        lifespan=_build_app_lifespan(dependencies, resolved_settings),
     )
+    _configure_middlewares(app, resolved_settings)
+    register_exception_handlers(app)
+    _register_routers(app)
+    return app
 
+
+def _resolve_api_settings(
+    dependencies: AppDependencies | None,
+    settings: ApiSettings | None,
+) -> ApiSettings:
+    if dependencies is not None:
+        return dependencies.settings
+    return settings or ApiSettings.from_env()
+
+
+def _build_app_lifespan(
+    dependencies: AppDependencies | None,
+    settings: ApiSettings,
+):
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
         if dependencies is not None:
@@ -99,29 +120,29 @@ def create_app(
             return
 
         configure_logging()
-        async with _build_runtime_dependencies(resolved_settings) as runtime_dependencies:
+        async with _build_runtime_dependencies(settings) as runtime_dependencies:
             fastapi_app.state.dependencies = runtime_dependencies
             yield
 
-    app = FastAPI(
-        title="BoardGameRules API",
-        version="0.1.0",
-        lifespan=lifespan,
-    )
+    return lifespan
+
+
+def _configure_middlewares(app: FastAPI, settings: ApiSettings) -> None:
     app.add_middleware(
         UploadSizeLimitMiddleware,
         upload_path=UPLOAD_MANUAL_PATH,
-        max_pdf_bytes=resolved_settings.max_upload_pdf_bytes,
+        max_pdf_bytes=settings.max_upload_pdf_bytes,
     )
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=list(resolved_settings.cors_origins),
+        allow_origins=list(settings.cors_origins),
         allow_credentials=False,
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
     )
-    register_exception_handlers(app)
 
+
+def _register_routers(app: FastAPI) -> None:
     @app.get("/health", response_model=HealthResponse, tags=["system"])
     async def health_check() -> HealthResponse:
         return HealthResponse(status="ok")
@@ -130,7 +151,6 @@ def create_app(
     app.include_router(games_router)
     app.include_router(history_router)
     app.include_router(admin_router)
-    return app
 
 
 @dataclass(frozen=True)
