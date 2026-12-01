@@ -1,13 +1,21 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 
+import { saveHistoryEntry } from "../../api/historyApi";
+import type { SaveUserEntryBody } from "../../api/types";
 import { useAuth } from "../../auth/authState";
 import { ErrorBanner } from "../../components/ErrorBanner";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
+import { SaveEntryButton } from "../../components/SaveEntryButton";
 import type { GameRouteState } from "./gameHelpers";
 import { QuickRecapPanel } from "./QuickRecapPanel";
 import { RuleQaPanel } from "./RuleQaPanel";
 import { RuleReaderPanel } from "./RuleReaderPanel";
+import {
+  buildFullRulesSavePayload,
+  buildQaSavePayload,
+  buildRecapSavePayload,
+} from "./savePayloadHelpers";
 import { useGameWorkspace } from "./useGameWorkspace";
 import { useQuickRecap } from "./useQuickRecap";
 import { useRuleQa } from "./useRuleQa";
@@ -35,6 +43,11 @@ function GameWorkspaceContent({ gameId, initialState }: GameWorkspaceContentProp
   const ruleQa = useRuleQa(apiClient, gameTitle);
   const [activeTab, setActiveTab] = useState<WorkspaceTabId>("rules");
 
+  const handleSaveEntry = useCallback(
+    (body: SaveUserEntryBody) => saveHistoryEntry(apiClient, body),
+    [apiClient],
+  );
+
   return (
     <div className="space-y-6">
       <div>
@@ -52,6 +65,7 @@ function GameWorkspaceContent({ gameId, initialState }: GameWorkspaceContentProp
         onSelectTab={setActiveTab}
         quickRecap={quickRecap}
         ruleQa={ruleQa}
+        onSaveEntry={handleSaveEntry}
       />
     </div>
   );
@@ -63,6 +77,7 @@ interface WorkspaceBodyProps {
   readonly onSelectTab: (tab: WorkspaceTabId) => void;
   readonly quickRecap: ReturnType<typeof useQuickRecap>;
   readonly ruleQa: ReturnType<typeof useRuleQa>;
+  readonly onSaveEntry: (body: SaveUserEntryBody) => ReturnType<typeof saveHistoryEntry>;
 }
 
 function WorkspaceBody({
@@ -71,6 +86,7 @@ function WorkspaceBody({
   onSelectTab,
   quickRecap,
   ruleQa,
+  onSaveEntry,
 }: WorkspaceBodyProps) {
   if (workspace.manualLoading) {
     return <LoadingSpinner label="Loading rulebook..." />;
@@ -105,6 +121,8 @@ function WorkspaceBody({
     );
   }
 
+  const activeManual = workspace.manual;
+
   return (
     <div className="space-y-5">
       {workspace.isEphemeralFallback ? (
@@ -126,32 +144,51 @@ function WorkspaceBody({
       <div role="tabpanel" id={`panel-${activeTab}`} aria-labelledby={`tab-${activeTab}`}>
         {activeTab === "rules" ? (
           <RuleReaderPanel
-            manual={workspace.manual}
+            manual={activeManual}
             sections={workspace.sections}
             sectionsLoading={workspace.sectionsLoading}
             sectionsError={workspace.sectionsError}
             fromCache={workspace.fromCache}
+            headerAction={
+              <SaveEntryButton
+                payload={buildFullRulesSavePayload(activeManual, workspace.sections)}
+                onSave={onSaveEntry}
+              />
+            }
           />
         ) : null}
 
         {activeTab === "recap" ? (
           <QuickRecapPanel
-            manual={workspace.manual}
+            manual={activeManual}
             sections={workspace.sections}
             recap={quickRecap.recap}
             isLoading={quickRecap.isLoading}
             error={quickRecap.error}
             onGenerate={quickRecap.generateRecap}
+            renderHeaderAction={(recap) => (
+              <SaveEntryButton
+                key={recap.markdown}
+                payload={buildRecapSavePayload(activeManual, recap)}
+                onSave={onSaveEntry}
+              />
+            )}
           />
         ) : null}
 
         {activeTab === "qa" ? (
           <RuleQaPanel
-            gameTitle={workspace.manual.game_title}
+            gameTitle={activeManual.game_title}
             entries={ruleQa.entries}
             isSubmitting={ruleQa.isSubmitting}
             error={ruleQa.error}
             onAsk={ruleQa.askQuestion}
+            renderAnswerAction={(answer) => (
+              <SaveEntryButton
+                payload={buildQaSavePayload(activeManual.game_title, answer)}
+                onSave={onSaveEntry}
+              />
+            )}
           />
         ) : null}
       </div>

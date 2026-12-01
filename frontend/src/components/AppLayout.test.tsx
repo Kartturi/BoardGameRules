@@ -36,6 +36,12 @@ function createAuthenticatedFetch(isAdmin: boolean): typeof fetch {
     if (url.startsWith("/api/v1/games")) {
       return createJsonResponse({ games: [], total: 0, limit: 24, offset: 0 });
     }
+    if (url.endsWith("/api/v1/history")) {
+      return createJsonResponse({ entries: [] });
+    }
+    if (url.endsWith("/api/v1/admin/manuals/pending")) {
+      return createJsonResponse({ items: [] });
+    }
     throw new Error(`Unexpected URL: ${url}`);
   });
 }
@@ -125,6 +131,9 @@ describe("AppLayout & ProtectedRoute", () => {
             created_at: "2026-01-01T00:00:00Z",
           },
         });
+      }
+      if (url.endsWith("/api/v1/history")) {
+        return createJsonResponse({ entries: [] });
       }
       throw new Error(`Unexpected URL: ${url}`);
     });

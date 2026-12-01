@@ -4,9 +4,10 @@ import { AuthProvider } from "./auth/AuthContext";
 import { LoginPage } from "./auth/LoginPage";
 import { ProtectedRoute } from "./auth/ProtectedRoute";
 import { AppLayout } from "./components/AppLayout";
+import { AdminUploadPage } from "./features/admin/AdminUploadPage";
 import { GamesPage } from "./features/games/GamesPage";
 import { GameWorkspacePage } from "./features/games/GameWorkspacePage";
-import { PlaceholderPage } from "./pages/PlaceholderPage";
+import { HistoryPage } from "./features/history/HistoryPage";
 
 export function App() {
   return (
@@ -32,23 +33,12 @@ export function AppRoutes() {
         <Route index element={<Navigate to="/games" replace />} />
         <Route path="/games" element={<GamesPage />} />
         <Route path="/games/:gameId" element={<GameWorkspacePage />} />
-        <Route
-          path="/history"
-          element={
-            <PlaceholderPage
-              title="Saved History"
-              description="Review your saved rules, Quick Recaps, and rulebook Q&A answers."
-            />
-          }
-        />
+        <Route path="/history" element={<HistoryPage />} />
         <Route
           path="/admin"
           element={
             <ProtectedRoute requireAdmin>
-              <PlaceholderPage
-                title="Admin PDF Upload"
-                description="Upload official PDF manuals into the pending ingestion queue."
-              />
+              <AdminUploadPage />
             </ProtectedRoute>
           }
         />

@@ -356,6 +356,68 @@ describe("GameWorkspacePage", () => {
     expect(screen.queryByText("Reach 10 victory points.")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Generate Quick Recap" })).toBeInTheDocument();
   });
+
+  it("should_save_full_rules_from_workspace_header_action_to_history", async () => {
+    const user = userEvent.setup();
+    const manual = createManual({
+      game_id: "catan",
+      game_title: "Catan",
+      is_verified: true,
+      summary_markdown: "Build roads and settlements.",
+    });
+
+    const mockFetch = createWorkspaceFetchMock(async (url, init) => {
+      if (url === "/api/v1/games/catan") {
+        return createJsonResponse(manual);
+      }
+      if (url === "/api/v1/games/catan/sections") {
+        return createJsonResponse({
+          game_id: "catan",
+          game_title: "Catan",
+          source: "manual_pdf",
+          is_verified: true,
+          sections: [],
+        });
+      }
+      if (url === "/api/v1/history" && init?.method === "POST") {
+        expect(init.body).toBe(
+          JSON.stringify({
+            game_title: "Catan",
+            entry_type: "full_rules",
+            prompt_or_heading: "Catan — Full Rules (5th Edition)",
+            content_markdown: "Build roads and settlements.",
+            source: "manual_pdf",
+          }),
+        );
+        return createJsonResponse(
+          {
+            entry_id: "saved-1",
+            game_id: "catan",
+            game_title: "Catan",
+            entry_type: "full_rules",
+            prompt_or_heading: "Catan — Full Rules (5th Edition)",
+            content_markdown: "Build roads and settlements.",
+            source: "manual_pdf",
+            created_at: "2026-01-01T00:00:00Z",
+          },
+          201,
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    renderWorkspace("/games/catan", mockFetch);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Save to History" })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Save to History" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "✓ Saved" })).toBeDisabled();
+    });
+  });
 });
 
 function renderWorkspace(
