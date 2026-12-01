@@ -55,3 +55,42 @@ jobs:
 
       - name: Run unit tests
         run: uv run pytest
+
+  frontend-quality-and-tests:
+    name: Frontend Typecheck, Lint, Format, Tests & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: "frontend/package-lock.json"
+
+      - name: Install locked frontend dependencies
+        run: npm ci
+
+      - name: Run TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Verify Prettier formatting
+        run: npm run format:check
+
+      - name: Run frontend unit and component tests
+        run: npm run test
+
+      - name: Build frontend bundle
+        run: npm run build

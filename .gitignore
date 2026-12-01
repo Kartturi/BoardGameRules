@@ -18,6 +18,10 @@ htmlcov/
 build/
 dist/
 *.egg-info/
+*.tsbuildinfo
+
+# Frontend dependencies
+node_modules/
 
 # IDE & Editor configs (keep user specific out)
 .vscode/
