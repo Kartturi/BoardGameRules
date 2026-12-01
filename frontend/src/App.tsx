@@ -4,6 +4,8 @@ import { AuthProvider } from "./auth/AuthContext";
 import { LoginPage } from "./auth/LoginPage";
 import { ProtectedRoute } from "./auth/ProtectedRoute";
 import { AppLayout } from "./components/AppLayout";
+import { GamesPage } from "./features/games/GamesPage";
+import { GameWorkspacePage } from "./features/games/GameWorkspacePage";
 import { PlaceholderPage } from "./pages/PlaceholderPage";
 
 export function App() {
@@ -28,15 +30,8 @@ export function AppRoutes() {
         }
       >
         <Route index element={<Navigate to="/games" replace />} />
-        <Route
-          path="/games"
-          element={
-            <PlaceholderPage
-              title="Game Library & Rule Reader"
-              description="Search indexed games, resolve new rulebooks, and read full rules."
-            />
-          }
-        />
+        <Route path="/games" element={<GamesPage />} />
+        <Route path="/games/:gameId" element={<GameWorkspacePage />} />
         <Route
           path="/history"
           element={

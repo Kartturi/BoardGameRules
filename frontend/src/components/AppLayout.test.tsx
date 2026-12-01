@@ -33,6 +33,9 @@ function createAuthenticatedFetch(isAdmin: boolean): typeof fetch {
         created_at: "2026-01-01T00:00:00Z",
       });
     }
+    if (url.startsWith("/api/v1/games")) {
+      return createJsonResponse({ games: [], total: 0, limit: 24, offset: 0 });
+    }
     throw new Error(`Unexpected URL: ${url}`);
   });
 }
@@ -99,7 +102,7 @@ describe("AppLayout & ProtectedRoute", () => {
     await waitFor(() => {
       expect(screen.getByTestId("current-location")).toHaveTextContent("/games");
     });
-    expect(screen.getByRole("heading", { name: "Game Library & Rule Reader" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Game Library" })).toBeInTheDocument();
   });
 
   it("should_redirect_unauthenticated_user_to_login_and_restore_return_path_after_sign_in", async () => {
