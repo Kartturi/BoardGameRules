@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { ApiClient } from "./client";
-import { getGameManual, getGameSections, listGames, resolveGameRules } from "./gamesApi";
+import {
+  askGameQuestion,
+  generateQuickRecap,
+  getGameManual,
+  getGameSections,
+  listGames,
+  resolveGameRules,
+} from "./gamesApi";
 
 describe("gamesApi", () => {
   it("should_encode_query_and_pagination_params_when_listing_games", async () => {
@@ -66,6 +73,46 @@ describe("gamesApi", () => {
     expect(url).toBe("https://api.example.com/api/v1/games/resolve");
     expect(init?.method).toBe("POST");
     expect(init?.body).toBe(JSON.stringify({ game_title: "Catan" }));
+    expect(init?.signal).toBe(controller.signal);
+  });
+
+  it("should_post_game_title_and_default_top_k_when_generating_quick_recap", async () => {
+    const controller = new AbortController();
+    const { client, mockFetch } = createTestClient({
+      responseBody: { game_title: "Catan", goal: "Reach 10 VP." },
+    });
+
+    await generateQuickRecap(client, { game_title: "  Catan  " }, controller.signal);
+
+    const { url, init } = getFirstFetchCall(mockFetch);
+    expect(url).toBe("https://api.example.com/api/v1/games/recap");
+    expect(init?.method).toBe("POST");
+    expect(init?.body).toBe(JSON.stringify({ game_title: "Catan", top_k: 8 }));
+    expect(init?.signal).toBe(controller.signal);
+  });
+
+  it("should_post_trimmed_question_and_game_title_when_asking_rule_question", async () => {
+    const controller = new AbortController();
+    const { client, mockFetch } = createTestClient({
+      responseBody: { game_id: "catan", answer_markdown: "Roll a 7." },
+    });
+
+    await askGameQuestion(
+      client,
+      { game_title: "  Catan ", question: "  What happens on a 7?  " },
+      controller.signal,
+    );
+
+    const { url, init } = getFirstFetchCall(mockFetch);
+    expect(url).toBe("https://api.example.com/api/v1/games/ask");
+    expect(init?.method).toBe("POST");
+    expect(init?.body).toBe(
+      JSON.stringify({
+        game_title: "Catan",
+        question: "What happens on a 7?",
+        top_k: 5,
+      }),
+    );
     expect(init?.signal).toBe(controller.signal);
   });
 });

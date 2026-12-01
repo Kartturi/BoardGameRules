@@ -1,10 +1,18 @@
+import { useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 
+import { useAuth } from "../../auth/authState";
 import { ErrorBanner } from "../../components/ErrorBanner";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import type { GameRouteState } from "./gameHelpers";
+import { QuickRecapPanel } from "./QuickRecapPanel";
+import { RuleQaPanel } from "./RuleQaPanel";
 import { RuleReaderPanel } from "./RuleReaderPanel";
 import { useGameWorkspace } from "./useGameWorkspace";
+import { useQuickRecap } from "./useQuickRecap";
+import { useRuleQa } from "./useRuleQa";
+
+type WorkspaceTabId = "rules" | "recap" | "qa";
 
 export function GameWorkspacePage() {
   const { gameId = "" } = useParams();
@@ -20,7 +28,12 @@ interface GameWorkspaceContentProps {
 }
 
 function GameWorkspaceContent({ gameId, initialState }: GameWorkspaceContentProps) {
+  const { apiClient } = useAuth();
   const workspace = useGameWorkspace(gameId, initialState);
+  const gameTitle = workspace.manual?.game_title ?? "";
+  const quickRecap = useQuickRecap(apiClient, gameTitle);
+  const ruleQa = useRuleQa(apiClient, gameTitle);
+  const [activeTab, setActiveTab] = useState<WorkspaceTabId>("rules");
 
   return (
     <div className="space-y-6">
@@ -33,12 +46,32 @@ function GameWorkspaceContent({ gameId, initialState }: GameWorkspaceContentProp
         </Link>
       </div>
 
-      <WorkspaceBody workspace={workspace} />
+      <WorkspaceBody
+        workspace={workspace}
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        quickRecap={quickRecap}
+        ruleQa={ruleQa}
+      />
     </div>
   );
 }
 
-function WorkspaceBody({ workspace }: { readonly workspace: ReturnType<typeof useGameWorkspace> }) {
+interface WorkspaceBodyProps {
+  readonly workspace: ReturnType<typeof useGameWorkspace>;
+  readonly activeTab: WorkspaceTabId;
+  readonly onSelectTab: (tab: WorkspaceTabId) => void;
+  readonly quickRecap: ReturnType<typeof useQuickRecap>;
+  readonly ruleQa: ReturnType<typeof useRuleQa>;
+}
+
+function WorkspaceBody({
+  workspace,
+  activeTab,
+  onSelectTab,
+  quickRecap,
+  ruleQa,
+}: WorkspaceBodyProps) {
   if (workspace.manualLoading) {
     return <LoadingSpinner label="Loading rulebook..." />;
   }
@@ -73,7 +106,7 @@ function WorkspaceBody({ workspace }: { readonly workspace: ReturnType<typeof us
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {workspace.isEphemeralFallback ? (
         <div
           role="status"
@@ -84,13 +117,97 @@ function WorkspaceBody({ workspace }: { readonly workspace: ReturnType<typeof us
         </div>
       ) : null}
 
-      <RuleReaderPanel
-        manual={workspace.manual}
-        sections={workspace.sections}
-        sectionsLoading={workspace.sectionsLoading}
-        sectionsError={workspace.sectionsError}
-        fromCache={workspace.fromCache}
+      <WorkspaceTabBar
+        activeTab={activeTab}
+        qaCount={ruleQa.entries.length}
+        onSelectTab={onSelectTab}
       />
+
+      <div role="tabpanel" id={`panel-${activeTab}`} aria-labelledby={`tab-${activeTab}`}>
+        {activeTab === "rules" ? (
+          <RuleReaderPanel
+            manual={workspace.manual}
+            sections={workspace.sections}
+            sectionsLoading={workspace.sectionsLoading}
+            sectionsError={workspace.sectionsError}
+            fromCache={workspace.fromCache}
+          />
+        ) : null}
+
+        {activeTab === "recap" ? (
+          <QuickRecapPanel
+            manual={workspace.manual}
+            sections={workspace.sections}
+            recap={quickRecap.recap}
+            isLoading={quickRecap.isLoading}
+            error={quickRecap.error}
+            onGenerate={quickRecap.generateRecap}
+          />
+        ) : null}
+
+        {activeTab === "qa" ? (
+          <RuleQaPanel
+            gameTitle={workspace.manual.game_title}
+            entries={ruleQa.entries}
+            isSubmitting={ruleQa.isSubmitting}
+            error={ruleQa.error}
+            onAsk={ruleQa.askQuestion}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }
+
+interface WorkspaceTabBarProps {
+  readonly activeTab: WorkspaceTabId;
+  readonly qaCount: number;
+  readonly onSelectTab: (tab: WorkspaceTabId) => void;
+}
+
+function WorkspaceTabBar({ activeTab, qaCount, onSelectTab }: WorkspaceTabBarProps) {
+  return (
+    <div
+      role="tablist"
+      aria-label="Game workspace views"
+      className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xs"
+    >
+      {WORKSPACE_TABS.map((tab) => {
+        const isSelected = activeTab === tab.id;
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            id={`tab-${tab.id}`}
+            aria-selected={isSelected}
+            aria-controls={`panel-${tab.id}`}
+            onClick={() => onSelectTab(tab.id)}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+              isSelected
+                ? "bg-indigo-600 text-white shadow-xs"
+                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            }`}
+          >
+            <span>{tab.label}</span>
+            {tab.id === "qa" && qaCount > 0 ? (
+              <span
+                className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                  isSelected ? "bg-indigo-500 text-white" : "bg-slate-200 text-slate-700"
+                }`}
+              >
+                {qaCount}
+              </span>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+const WORKSPACE_TABS: readonly { readonly id: WorkspaceTabId; readonly label: string }[] = [
+  { id: "rules", label: "Rules" },
+  { id: "recap", label: "Quick Recap" },
+  { id: "qa", label: "Ask Q&A" },
+];

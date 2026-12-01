@@ -16,10 +16,10 @@ Each task is defined in a concise markdown file with an **Objective** and **Requ
 11. **[Task 14: Centralized Structured Logging](done/task_014_centralized_logging.md)**
 12. **[Task 10a: Frontend Foundation, Typed API Client & Auth Shell](done/task_010a_frontend_foundation_and_auth.md)**
 13. **[Task 10b: Game Catalog, Rule Resolver & Rulebook Reader](done/task_010b_game_catalog_and_rule_reader.md)**
+14. **[Task 10c: Quick Recap Generator & Interactive RAG Q&A with Citations](done/task_010c_quick_recap_and_rag_qa.md)**
 
 ## Task Backlog
 10. **[Task 10: React & TypeScript Frontend UI (Parent Epic)](task_010_react_typescript_frontend.md)**
-    - **[Task 10c: Quick Recap Generator & Interactive RAG Q&A with Citations](task_010c_quick_recap_and_rag_qa.md)**
     - **[Task 10d: Save Actions, Saved History & Admin PDF Upload](task_010d_saved_history_and_admin_upload.md)**
 11. **[Task 11: Docker & Docker Compose Containerization](task_011_docker_containerization.md)**
 12. **[Task 13: GCP Cloud Run CD Deployment Pipeline](task_013_gcp_cd_deployment_pipeline.md)**

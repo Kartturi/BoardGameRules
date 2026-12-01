@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GameManualResponse, RuleSectionResponse } from "../../api/types";
@@ -194,6 +194,167 @@ describe("GameWorkspacePage", () => {
     });
     expect(screen.queryByRole("link", { name: "View original source" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /incoming\/catan\.pdf/ })).not.toBeInTheDocument();
+  });
+
+  it("should_preserve_recap_and_qa_state_when_switching_tabs_within_same_game", async () => {
+    const user = userEvent.setup();
+    const manual = createManual({ game_id: "catan", game_title: "Catan", is_verified: true });
+    const mockFetch = createWorkspaceFetchMock(async (url, init) => {
+      if (url === "/api/v1/games/catan") {
+        return createJsonResponse(manual);
+      }
+      if (url === "/api/v1/games/catan/sections") {
+        return createJsonResponse({
+          game_id: "catan",
+          game_title: "Catan",
+          source: "manual_pdf",
+          is_verified: true,
+          sections: [],
+        });
+      }
+      if (url === "/api/v1/games/recap" && init?.method === "POST") {
+        return createJsonResponse({
+          game_title: "Catan",
+          goal: "Reach 10 victory points.",
+          setup_highlights: ["Build 2 settlements."],
+          turn_summary: ["Roll dice."],
+          key_rules_to_remember: ["Robber activates on 7."],
+          is_grounded: true,
+          cited_chunk_ids: [],
+          markdown: "# Recap",
+        });
+      }
+      if (url === "/api/v1/games/ask" && init?.method === "POST") {
+        return createJsonResponse({
+          game_id: "catan",
+          question: "How many cards trigger discard?",
+          answer_markdown: "More than 7 cards.",
+          citations: [],
+          source: "manual_pdf",
+          found_in_rules: true,
+          is_verified: true,
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    renderWorkspace("/games/catan", mockFetch);
+
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: "Quick Recap" })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("tab", { name: "Quick Recap" }));
+    await user.click(screen.getByRole("button", { name: "Generate Quick Recap" }));
+    await waitFor(() => {
+      expect(screen.getByText("Reach 10 victory points.")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("tab", { name: "Ask Q&A" }));
+    await user.type(screen.getByLabelText("Rule question"), "How many cards trigger discard?");
+    await user.click(screen.getByRole("button", { name: "Ask Question" }));
+    await waitFor(() => {
+      expect(screen.getByText("More than 7 cards.")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("tab", { name: "Rules" }));
+    expect(screen.getByText("Overview rules.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Quick Recap" }));
+    expect(screen.getByText("Reach 10 victory points.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /Ask Q&A/ }));
+    expect(screen.getByText("More than 7 cards.")).toBeInTheDocument();
+  });
+
+  it("should_reset_recap_and_qa_state_when_navigating_to_different_game", async () => {
+    const user = userEvent.setup();
+    const catanManual = createManual({ game_id: "catan", game_title: "Catan", is_verified: true });
+    const azulManual = createManual({ game_id: "azul", game_title: "Azul", is_verified: true });
+
+    const mockFetch = createWorkspaceFetchMock(async (url, init) => {
+      if (url === "/api/v1/games/catan") {
+        return createJsonResponse(catanManual);
+      }
+      if (url === "/api/v1/games/azul") {
+        return createJsonResponse(azulManual);
+      }
+      if (url.endsWith("/sections")) {
+        return createJsonResponse({
+          game_id: "catan",
+          game_title: "Catan",
+          source: "manual_pdf",
+          is_verified: true,
+          sections: [],
+        });
+      }
+      if (url === "/api/v1/games/recap" && init?.method === "POST") {
+        return createJsonResponse({
+          game_title: "Catan",
+          goal: "Reach 10 victory points.",
+          setup_highlights: [],
+          turn_summary: [],
+          key_rules_to_remember: [],
+          is_grounded: true,
+          cited_chunk_ids: [],
+          markdown: "# Recap",
+        });
+      }
+      if (url === "/api/v1/games/ask" && init?.method === "POST") {
+        return createJsonResponse({
+          game_id: "catan",
+          question: "How to win Catan?",
+          answer_markdown: "Score 10 points.",
+          citations: [],
+          source: "manual_pdf",
+          found_in_rules: true,
+          is_verified: true,
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    writeSessionToken("active-jwt");
+    render(
+      <MemoryRouter initialEntries={["/games/catan"]}>
+        <AuthProvider baseUrl="" fetchImpl={mockFetch}>
+          <Link to="/games/azul">Switch to Azul</Link>
+          <Routes>
+            <Route path="/games" element={<h1>Games Catalog</h1>} />
+            <Route path="/games/:gameId" element={<GameWorkspacePage />} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: "Quick Recap" })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("tab", { name: "Quick Recap" }));
+    await user.click(screen.getByRole("button", { name: "Generate Quick Recap" }));
+    await waitFor(() => {
+      expect(screen.getByText("Reach 10 victory points.")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("tab", { name: "Ask Q&A" }));
+    await user.type(screen.getByLabelText("Rule question"), "How to win Catan?");
+    await user.click(screen.getByRole("button", { name: "Ask Question" }));
+    await waitFor(() => {
+      expect(screen.getByText("Score 10 points.")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("link", { name: "Switch to Azul" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Azul" })).toBeInTheDocument();
+    });
+    expect(screen.getByRole("tab", { name: "Rules" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Ask Q&A" })).toHaveTextContent("Ask Q&A");
+
+    await user.click(screen.getByRole("tab", { name: "Quick Recap" }));
+    expect(screen.queryByText("Reach 10 victory points.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Generate Quick Recap" })).toBeInTheDocument();
   });
 });
 
