@@ -7,6 +7,7 @@ import {
   getVisibleSections,
   hasMoreCatalogGames,
   isSafeHttpUrl,
+  toSafeCoverImageDataUrl,
 } from "./gameHelpers";
 
 describe("gameHelpers", () => {
@@ -68,5 +69,18 @@ describe("gameHelpers", () => {
     expect(countRemainingSections(10, 25)).toBe(0);
     expect(hasMoreCatalogGames(24, 25)).toBe(true);
     expect(hasMoreCatalogGames(25, 25)).toBe(false);
+  });
+
+  it("should_allow_only_safe_base64_jpeg_or_png_cover_image_data_urls", () => {
+    expect(toSafeCoverImageDataUrl("data:image/jpeg;base64,/9j/4AAQ==")).toBe(
+      "data:image/jpeg;base64,/9j/4AAQ==",
+    );
+    expect(toSafeCoverImageDataUrl("data:image/png;base64,iVBORw0KGgo=")).toBe(
+      "data:image/png;base64,iVBORw0KGgo=",
+    );
+    expect(toSafeCoverImageDataUrl("data:image/svg+xml;base64,PHN2Zz4=")).toBeNull();
+    expect(toSafeCoverImageDataUrl("https://evil.example/tracker.png")).toBeNull();
+    expect(toSafeCoverImageDataUrl("javascript:alert(1)")).toBeNull();
+    expect(toSafeCoverImageDataUrl(null)).toBeNull();
   });
 });

@@ -33,6 +33,7 @@ from boardgamerules.orchestrator.models import (
     SaveUserEntryRequest,
 )
 from boardgamerules.rag.ingestion import PdfIngestionOptions, ingest_pdf_rulebook
+from boardgamerules.rag.pdf_extractor import render_pdf_cover_thumbnail_data_url
 from boardgamerules.rag.qa import RulebookQuestion, answer_rulebook_question
 
 logger = logging.getLogger(__name__)
@@ -220,6 +221,7 @@ class RuleOrchestrator:
             rag_engine=self._rag_engine,
             options=self._ingestion_options,
         )
+        cover_image_data_url = render_pdf_cover_thumbnail_data_url(fetched.pdf_bytes)
         manual = GameManual(
             manual_id=f"manual-{game_id}-{uuid.uuid4().hex[:8]}",
             game_id=game_id,
@@ -231,6 +233,7 @@ class RuleOrchestrator:
             bgg_id=fetched.bgg_id,
             product_code=fetched.product_code,
             content_sha256=fetched.content_sha256,
+            cover_image_data_url=cover_image_data_url,
         )
         await self._manual_repo.save_manual(manual)
         logger.info(

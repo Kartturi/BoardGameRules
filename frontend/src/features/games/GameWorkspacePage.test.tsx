@@ -26,6 +26,7 @@ describe("GameWorkspacePage", () => {
       source: "internet_api",
       is_verified: true,
       source_url_or_path: "https://catan.example/rules.pdf",
+      cover_image_data_url: "data:image/jpeg;base64,/9j/4AAQ==",
       summary_markdown: "Collect resources and build settlements.",
     });
     const sections: readonly RuleSectionResponse[] = [
@@ -54,6 +55,10 @@ describe("GameWorkspacePage", () => {
       expect(screen.getByRole("heading", { name: "Catan" })).toBeInTheDocument();
     });
     expect(screen.getByText("Web Rulebook")).toBeInTheDocument();
+    expect(screen.getByAltText("Catan rulebook cover")).toHaveAttribute(
+      "src",
+      "data:image/jpeg;base64,/9j/4AAQ==",
+    );
     expect(screen.getByRole("link", { name: "View original source" })).toHaveAttribute(
       "href",
       "https://catan.example/rules.pdf",

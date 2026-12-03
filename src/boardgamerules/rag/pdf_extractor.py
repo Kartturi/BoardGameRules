@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -13,7 +14,40 @@ from boardgamerules.domain.validators import require_non_blank
 
 _DEFAULT_MAX_PDF_BYTES = 50 * 1024 * 1024
 _DEFAULT_MAX_PAGES = 500
+_DEFAULT_THUMBNAIL_MAX_WIDTH = 320
+_DEFAULT_THUMBNAIL_JPEG_QUALITY = 75
+_MAX_THUMBNAIL_BYTES = 140_000
 logger = logging.getLogger(__name__)
+
+
+def render_pdf_cover_thumbnail_data_url(
+    pdf_bytes: bytes,
+    *,
+    max_width: int = _DEFAULT_THUMBNAIL_MAX_WIDTH,
+    jpeg_quality: int = _DEFAULT_THUMBNAIL_JPEG_QUALITY,
+) -> str | None:
+    if not pdf_bytes or len(pdf_bytes) > _DEFAULT_MAX_PDF_BYTES or max_width < 1:
+        return None
+    try:
+        with pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc:
+            if doc.page_count < 1:
+                return None
+            page = doc[0]
+            page_width = float(page.rect.width)
+            scale = min(1.0, max_width / page_width) if page_width > 0 else 1.0
+            pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+            jpeg_bytes = pixmap.tobytes("jpeg", jpg_quality=jpeg_quality)
+    except Exception as exc:
+        logger.debug(
+            "Skipping PDF cover thumbnail rendering",
+            extra={"error_type": type(exc).__name__},
+        )
+        return None
+
+    if not jpeg_bytes or len(jpeg_bytes) > _MAX_THUMBNAIL_BYTES:
+        return None
+    encoded = base64.b64encode(jpeg_bytes).decode("ascii")
+    return f"data:image/jpeg;base64,{encoded}"
 
 
 # CONCEPT: [AI Engineering] Page-Preserving PDF Extraction for Grounded Citations

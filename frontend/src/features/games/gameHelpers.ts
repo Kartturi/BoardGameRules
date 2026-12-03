@@ -30,8 +30,18 @@ export function toSafeHttpUrl(candidate: string | null | undefined): string | nu
   }
 }
 
+const SAFE_COVER_DATA_URL_PATTERN = /^data:image\/(?:jpeg|png);base64,[A-Za-z0-9+/=]+$/;
+
 export function isSafeHttpUrl(candidate: string | null | undefined): boolean {
   return toSafeHttpUrl(candidate) !== null;
+}
+
+export function toSafeCoverImageDataUrl(candidate: string | null | undefined): string | null {
+  if (!candidate) {
+    return null;
+  }
+  const trimmed = candidate.trim();
+  return SAFE_COVER_DATA_URL_PATTERN.test(trimmed) ? trimmed : null;
 }
 
 export function filterRuleSections(

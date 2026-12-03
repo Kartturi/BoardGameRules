@@ -72,6 +72,7 @@ export interface GameSummaryResponse {
   readonly edition: string;
   readonly source: ManualSource;
   readonly is_verified: boolean;
+  readonly cover_image_data_url?: string | null;
   readonly indexed_at: string;
 }
 
@@ -94,6 +95,7 @@ export interface GameManualResponse {
   readonly source_url_or_path: string | null;
   readonly bgg_id: number | null;
   readonly product_code: string | null;
+  readonly cover_image_data_url?: string | null;
   readonly indexed_at: string;
 }
 

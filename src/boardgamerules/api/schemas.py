@@ -103,6 +103,7 @@ class GameSummaryResponse(BaseModel):
     edition: str
     source: ManualSource
     is_verified: bool
+    cover_image_data_url: str | None = None
     indexed_at: datetime
 
 
@@ -127,6 +128,7 @@ class GameManualResponse(BaseModel):
     source_url_or_path: str | None
     bgg_id: int | None
     product_code: str | None
+    cover_image_data_url: str | None = None
     indexed_at: datetime
 
 
@@ -247,6 +249,7 @@ def manual_to_summary_response(manual: GameManual) -> GameSummaryResponse:
         edition=manual.edition,
         source=manual.source,
         is_verified=manual.is_verified,
+        cover_image_data_url=manual.cover_image_data_url,
         indexed_at=manual.indexed_at,
     )
 
@@ -264,6 +267,7 @@ def manual_to_response(manual: GameManual) -> GameManualResponse:
         source_url_or_path=manual.source_url_or_path,
         bgg_id=manual.bgg_id,
         product_code=manual.product_code,
+        cover_image_data_url=manual.cover_image_data_url,
         indexed_at=manual.indexed_at,
     )
 

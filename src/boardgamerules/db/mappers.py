@@ -63,6 +63,7 @@ def manual_to_document(manual: GameManual) -> dict[str, Any]:
         "bgg_id": manual.bgg_id,
         "product_code": manual.product_code,
         "content_sha256": manual.content_sha256,
+        "cover_image_data_url": manual.cover_image_data_url,
         "indexed_at": manual.indexed_at,
     }
 
@@ -80,6 +81,7 @@ def manual_from_document(doc: dict[str, Any]) -> GameManual:
         bgg_id=doc.get("bgg_id"),
         product_code=doc.get("product_code"),
         content_sha256=doc.get("content_sha256"),
+        cover_image_data_url=doc.get("cover_image_data_url"),
         indexed_at=ensure_utc_datetime(doc["indexed_at"]),
     )
 

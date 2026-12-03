@@ -17,6 +17,9 @@ from boardgamerules.domain.validators import (
     validate_sha256_hex,
 )
 
+_ALLOWED_COVER_IMAGE_PREFIXES = ("data:image/jpeg;base64,", "data:image/png;base64,")
+_MAX_COVER_IMAGE_DATA_URL_LENGTH = 200_000
+
 
 # CONCEPT: [AI Engineering] Tiered Source Attribution & Verification Badge
 # When Tier-3 AI fallback generates rules because no official PDF was found, we cache them
@@ -35,6 +38,7 @@ class GameManual:
     bgg_id: int | None = None
     product_code: str | None = None
     content_sha256: str | None = None
+    cover_image_data_url: str | None = None
     indexed_at: datetime = field(default_factory=utc_now)
 
     def __post_init__(self) -> None:
@@ -48,6 +52,8 @@ class GameManual:
             require_non_blank(self.product_code, "product_code")
         if self.content_sha256 is not None:
             validate_sha256_hex(self.content_sha256)
+        if self.cover_image_data_url is not None:
+            _validate_cover_image_data_url(self.cover_image_data_url)
         require_utc_datetime(self.indexed_at, "indexed_at")
 
     @property
@@ -134,3 +140,14 @@ class FetchedRulebook:
     @property
     def content_sha256(self) -> str:
         return compute_pdf_sha256(self.pdf_bytes)
+
+
+def _validate_cover_image_data_url(value: str) -> None:
+    if not value.startswith(_ALLOWED_COVER_IMAGE_PREFIXES):
+        raise DomainValidationError(
+            "cover_image_data_url must be a base64-encoded JPEG or PNG data URL."
+        )
+    if len(value) > _MAX_COVER_IMAGE_DATA_URL_LENGTH:
+        raise DomainValidationError(
+            f"cover_image_data_url exceeds {_MAX_COVER_IMAGE_DATA_URL_LENGTH} characters."
+        )

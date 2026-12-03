@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from dataclasses import dataclass, field, replace
 from pathlib import PurePosixPath
@@ -19,7 +20,11 @@ from boardgamerules.domain.manual import GameManual, PendingPdfManual
 from boardgamerules.domain.validators import compute_pdf_sha256, normalize_game_id
 from boardgamerules.rag.chunker import ChunkingConfig
 from boardgamerules.rag.ingestion import PdfIngestionOptions, ingest_pdf_rulebook
-from boardgamerules.rag.pdf_extractor import PdfTextExtractor, PyMuPdfTextExtractor
+from boardgamerules.rag.pdf_extractor import (
+    PdfTextExtractor,
+    PyMuPdfTextExtractor,
+    render_pdf_cover_thumbnail_data_url,
+)
 
 _DEFAULT_EXTRACTOR = PyMuPdfTextExtractor()
 _DEFAULT_CHUNKING_CONFIG = ChunkingConfig()
@@ -139,7 +144,8 @@ class PdfBatchIngestor:
             rag_engine=self._rag_engine,
             options=options,
         )
-        await self._save_ready_manual(pending_with_hash, game_id)
+        cover_image_data_url = render_pdf_cover_thumbnail_data_url(pdf_bytes)
+        await self._save_ready_manual(pending_with_hash, game_id, cover_image_data_url)
         await self._mark_pdf_completed(pending_with_hash)
         logger.info(
             "Indexed PDF manual into Qdrant",
@@ -155,7 +161,12 @@ class PdfBatchIngestor:
         existing_manual = await self._manual_repo.get_manual_by_sha256(content_sha256)
         return existing_manual is not None
 
-    async def _save_ready_manual(self, pending: PendingPdfManual, game_id: str) -> None:
+    async def _save_ready_manual(
+        self,
+        pending: PendingPdfManual,
+        game_id: str,
+        cover_image_data_url: str | None = None,
+    ) -> None:
         manual = GameManual(
             manual_id=f"manual-{game_id}-{uuid.uuid4().hex[:8]}",
             game_id=game_id,
@@ -165,6 +176,7 @@ class PdfBatchIngestor:
             status=ManualStatus.READY,
             source_url_or_path=pending.file_key,
             content_sha256=pending.content_sha256,
+            cover_image_data_url=cover_image_data_url,
         )
         await self._manual_repo.save_manual(manual)
 
@@ -206,7 +218,10 @@ class _BatchRunTracker:
         )
 
 
+_UPLOAD_SUFFIX_PATTERN = re.compile(r"-[0-9a-f]{8}$", re.IGNORECASE)
+
+
 def _game_title_from_filename(file_key: str) -> str:
-    stem = PurePosixPath(file_key).stem
+    stem = _UPLOAD_SUFFIX_PATTERN.sub("", PurePosixPath(file_key).stem)
     cleaned = stem.replace("_", " ").replace("-", " ").strip()
     return cleaned if cleaned else "Untitled Rulebook"

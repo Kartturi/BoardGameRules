@@ -4,7 +4,7 @@ import type { GameSummaryResponse } from "../../api/types";
 import { ErrorBanner } from "../../components/ErrorBanner";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { SourceBadge } from "../../components/SourceBadge";
-import { hasMoreCatalogGames } from "./gameHelpers";
+import { hasMoreCatalogGames, toSafeCoverImageDataUrl } from "./gameHelpers";
 
 export interface GameCatalogListProps {
   readonly games: readonly GameSummaryResponse[];
@@ -75,14 +75,27 @@ export function GameCatalogList({
 }
 
 function GameCatalogCard({ game }: { readonly game: GameSummaryResponse }) {
+  const safeCoverUrl = toSafeCoverImageDataUrl(game.cover_image_data_url);
+
   return (
     <article className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition hover:border-indigo-200">
-      <div className="space-y-2.5">
-        <SourceBadge source={game.source} isVerified={game.is_verified} />
-        <div>
-          <h2 className="text-base font-bold text-slate-900">{game.game_title}</h2>
-          <p className="mt-0.5 text-xs text-slate-500">{game.edition}</p>
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0 space-y-2.5">
+          <SourceBadge source={game.source} isVerified={game.is_verified} />
+          <div>
+            <h2 className="text-base font-bold text-slate-900">{game.game_title}</h2>
+            <p className="mt-0.5 text-xs text-slate-500">{game.edition}</p>
+          </div>
         </div>
+
+        {safeCoverUrl ? (
+          <img
+            src={safeCoverUrl}
+            alt={`${game.game_title} rulebook cover`}
+            loading="lazy"
+            className="h-24 w-16 shrink-0 rounded-lg border border-slate-200 object-cover object-top shadow-2xs"
+          />
+        ) : null}
       </div>
 
       <Link

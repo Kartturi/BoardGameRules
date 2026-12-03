@@ -9,6 +9,7 @@ import {
   countRemainingSections,
   filterRuleSections,
   getVisibleSections,
+  toSafeCoverImageDataUrl,
   toSafeHttpUrl,
   VISIBLE_SECTIONS_STEP,
 } from "./gameHelpers";
@@ -34,6 +35,7 @@ export function RuleReaderPanel({
   const [visibleCount, setVisibleCount] = useState(VISIBLE_SECTIONS_STEP);
 
   const safeSourceUrl = toSafeHttpUrl(manual.source_url_or_path);
+  const safeCoverUrl = toSafeCoverImageDataUrl(manual.cover_image_data_url);
   const hasSummary = manual.summary_markdown.trim().length > 0;
   const filteredSections = filterRuleSections(sections, sectionQuery);
   const visibleSections = getVisibleSections(filteredSections, visibleCount);
@@ -48,17 +50,26 @@ export function RuleReaderPanel({
     <div className="space-y-6">
       <header className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-2">
-            <SourceBadge
-              source={manual.source}
-              isVerified={manual.is_verified}
-              fromCache={fromCache}
-            />
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-              {manual.game_title}
-            </h1>
-            <p className="text-sm text-slate-600">{manual.edition}</p>
-            <SourceMetadata sourceValue={manual.source_url_or_path} safeUrl={safeSourceUrl} />
+          <div className="flex items-start gap-4">
+            {safeCoverUrl ? (
+              <img
+                src={safeCoverUrl}
+                alt={`${manual.game_title} rulebook cover`}
+                className="h-28 w-20 shrink-0 rounded-xl border border-slate-200 object-cover object-top shadow-xs"
+              />
+            ) : null}
+            <div className="space-y-2">
+              <SourceBadge
+                source={manual.source}
+                isVerified={manual.is_verified}
+                fromCache={fromCache}
+              />
+              <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+                {manual.game_title}
+              </h1>
+              <p className="text-sm text-slate-600">{manual.edition}</p>
+              <SourceMetadata sourceValue={manual.source_url_or_path} safeUrl={safeSourceUrl} />
+            </div>
           </div>
           {headerAction ? <div className="shrink-0">{headerAction}</div> : null}
         </div>
