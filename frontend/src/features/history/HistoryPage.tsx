@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { formatErrorMessage, isAbortError } from "../../api/client";
-import { listHistory } from "../../api/historyApi";
-import type { SavedUserEntryResponse } from "../../api/types";
+import { listHistory, saveHistoryEntry } from "../../api/historyApi";
+import type { SavedUserEntryResponse, SaveUserEntryBody } from "../../api/types";
 import { useAuth } from "../../auth/authState";
 import { ErrorBanner } from "../../components/ErrorBanner";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
@@ -50,6 +50,18 @@ export function HistoryPage() {
     setReloadAttempt((count) => count + 1);
   }, []);
 
+  const handleSaveEntry = useCallback(
+    async (body: SaveUserEntryBody): Promise<SavedUserEntryResponse> => {
+      const saved = await saveHistoryEntry(apiClient, body);
+      setEntries((previous) => [
+        saved,
+        ...previous.filter((existing) => existing.entry_id !== saved.entry_id),
+      ]);
+      return saved;
+    },
+    [apiClient],
+  );
+
   const counts = useMemo(() => countEntriesByType(entries), [entries]);
   const filteredEntries = useMemo(
     () => filterHistoryEntries(entries, typeFilter, searchQuery),
@@ -76,6 +88,7 @@ export function HistoryPage() {
         onTypeFilterChange={setTypeFilter}
         onSearchChange={setSearchQuery}
         onRetry={retryLoad}
+        onSaveEntry={handleSaveEntry}
       />
     </div>
   );
@@ -92,6 +105,7 @@ interface HistoryBodyProps {
   readonly onTypeFilterChange: (nextFilter: HistoryFilterType) => void;
   readonly onSearchChange: (nextQuery: string) => void;
   readonly onRetry: () => void;
+  readonly onSaveEntry: (body: SaveUserEntryBody) => Promise<SavedUserEntryResponse>;
 }
 
 function HistoryBody({
@@ -105,6 +119,7 @@ function HistoryBody({
   onTypeFilterChange,
   onSearchChange,
   onRetry,
+  onSaveEntry,
 }: HistoryBodyProps) {
   if (isLoading) {
     return <LoadingSpinner label="Loading saved history..." />;
@@ -189,7 +204,7 @@ function HistoryBody({
       ) : (
         <div className="space-y-3">
           {filteredEntries.map((entry) => (
-            <HistoryEntryCard key={entry.entry_id} entry={entry} />
+            <HistoryEntryCard key={entry.entry_id} entry={entry} onSaveEntry={onSaveEntry} />
           ))}
         </div>
       )}

@@ -19,6 +19,7 @@ Each task is defined in a concise markdown file with an **Objective** and **Requ
 14. **[Task 10c: Quick Recap Generator & Interactive RAG Q&A with Citations](done/task_010c_quick_recap_and_rag_qa.md)**
 15. **[Task 10d: Save Actions, Saved History & Admin PDF Upload](done/task_010d_saved_history_and_admin_upload.md)**
 16. **[Task 10: React & TypeScript Frontend UI (Parent Epic)](done/task_010_react_typescript_frontend.md)**
+17. **[Task 14a: Saved History Inline Q&A & Workspace Deep-Link](done/task_014a_history_qa_ux.md)**
 
 ## Task Backlog
 11. **[Task 11: Docker & Docker Compose Containerization](task_011_docker_containerization.md)**

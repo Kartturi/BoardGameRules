@@ -1,5 +1,5 @@
-import { useCallback, useState } from "react";
-import { Link, useLocation, useParams } from "react-router-dom";
+import { useCallback } from "react";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 
 import { saveHistoryEntry } from "../../api/historyApi";
 import type { SaveUserEntryBody } from "../../api/types";
@@ -37,11 +37,25 @@ interface GameWorkspaceContentProps {
 
 function GameWorkspaceContent({ gameId, initialState }: GameWorkspaceContentProps) {
   const { apiClient } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const workspace = useGameWorkspace(gameId, initialState);
   const gameTitle = workspace.manual?.game_title ?? "";
   const quickRecap = useQuickRecap(apiClient, gameTitle);
   const ruleQa = useRuleQa(apiClient, gameTitle);
-  const [activeTab, setActiveTab] = useState<WorkspaceTabId>("rules");
+  const activeTab = parseWorkspaceTab(searchParams.get("tab"));
+
+  const handleSelectTab = useCallback(
+    (nextTab: WorkspaceTabId) => {
+      const nextParams = new URLSearchParams(searchParams);
+      if (nextTab === "rules") {
+        nextParams.delete("tab");
+      } else {
+        nextParams.set("tab", nextTab);
+      }
+      setSearchParams(nextParams, { replace: true });
+    },
+    [searchParams, setSearchParams],
+  );
 
   const handleSaveEntry = useCallback(
     (body: SaveUserEntryBody) => saveHistoryEntry(apiClient, body),
@@ -62,7 +76,7 @@ function GameWorkspaceContent({ gameId, initialState }: GameWorkspaceContentProp
       <WorkspaceBody
         workspace={workspace}
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        onSelectTab={handleSelectTab}
         quickRecap={quickRecap}
         ruleQa={ruleQa}
         onSaveEntry={handleSaveEntry}
@@ -248,3 +262,10 @@ const WORKSPACE_TABS: readonly { readonly id: WorkspaceTabId; readonly label: st
   { id: "recap", label: "Quick Recap" },
   { id: "qa", label: "Ask Q&A" },
 ];
+
+function parseWorkspaceTab(rawTab: string | null): WorkspaceTabId {
+  if (rawTab === "recap" || rawTab === "qa" || rawTab === "rules") {
+    return rawTab;
+  }
+  return "rules";
+}

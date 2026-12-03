@@ -132,7 +132,7 @@ class GeminiAiRuleGenerator(AiRuleGenerator):
             response_schema=schema_cls,
             temperature=self._settings.temperature,
             max_output_tokens=self._settings.max_output_tokens,
-            thinking_config=genai_types.ThinkingConfig(thinking_budget=0),
+            thinking_config=_build_thinking_config(self._settings.gemini_model),
         )
 
         for attempt in range(self._settings.max_retries + 1):
@@ -238,3 +238,10 @@ def _parse_retry_delay_seconds(error_text: str, default_seconds: float, max_wait
     match = _RETRY_DELAY_PATTERN.search(error_text)
     delay = float(match.group(1)) + 1.0 if match is not None else default_seconds
     return min(max(delay, 0.0), max_wait)
+
+
+def _build_thinking_config(model: str) -> genai_types.ThinkingConfig | None:
+    normalized = model.strip().lower().removeprefix("models/")
+    if normalized.startswith("gemini-3"):
+        return genai_types.ThinkingConfig(thinking_level=genai_types.ThinkingLevel.MINIMAL)
+    return None

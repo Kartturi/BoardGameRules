@@ -1,16 +1,25 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
+import { Link } from "react-router-dom";
 
-import type { SavedUserEntryResponse } from "../../api/types";
+import type { SavedUserEntryResponse, SaveUserEntryBody } from "../../api/types";
+import { useAuth } from "../../auth/authState";
 import { MarkdownContent } from "../../components/MarkdownContent";
+import { SaveEntryButton } from "../../components/SaveEntryButton";
 import { SourceBadge } from "../../components/SourceBadge";
+import { RuleQaPanel } from "../games/RuleQaPanel";
+import { buildQaSavePayload } from "../games/savePayloadHelpers";
+import { useRuleQa } from "../games/useRuleQa";
 import { formatEntryTypeLabel, formatHistoryTimestamp } from "./historyHelpers";
 
 export interface HistoryEntryCardProps {
   readonly entry: SavedUserEntryResponse;
+  readonly onSaveEntry?: (body: SaveUserEntryBody) => Promise<SavedUserEntryResponse>;
 }
 
-export function HistoryEntryCard({ entry }: HistoryEntryCardProps) {
+export function HistoryEntryCard({ entry, onSaveEntry }: HistoryEntryCardProps) {
   const [isExpanded, setIsExpanded] = useState(false);
+  const [isQaOpen, setIsQaOpen] = useState(false);
+  const workspaceQaHref = `/games/${encodeURIComponent(entry.game_id)}?tab=qa`;
 
   return (
     <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
@@ -32,14 +41,32 @@ export function HistoryEntryCard({ entry }: HistoryEntryCardProps) {
           <h2 className="text-base font-bold text-slate-900">{entry.prompt_or_heading}</h2>
         </div>
 
-        <button
-          type="button"
-          aria-expanded={isExpanded}
-          onClick={() => setIsExpanded((previous) => !previous)}
-          className="shrink-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-        >
-          {isExpanded ? "Collapse" : "View Content"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-expanded={isQaOpen}
+            onClick={() => setIsQaOpen((previous) => !previous)}
+            className="shrink-0 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            {isQaOpen ? "Hide Q&A" : "Ask Question"}
+          </button>
+
+          <Link
+            to={workspaceQaHref}
+            className="shrink-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            Open Q&amp;A
+          </Link>
+
+          <button
+            type="button"
+            aria-expanded={isExpanded}
+            onClick={() => setIsExpanded((previous) => !previous)}
+            className="shrink-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            {isExpanded ? "Collapse" : "View Content"}
+          </button>
+        </div>
       </div>
 
       {isExpanded ? (
@@ -47,6 +74,53 @@ export function HistoryEntryCard({ entry }: HistoryEntryCardProps) {
           <MarkdownContent content={entry.content_markdown} />
         </div>
       ) : null}
+
+      {isQaOpen ? (
+        <div className="mt-4 border-t border-slate-100 pt-4">
+          <InlineHistoryQa gameTitle={entry.game_title} onSaveEntry={onSaveEntry} />
+        </div>
+      ) : null}
     </article>
+  );
+}
+
+interface InlineHistoryQaProps {
+  readonly gameTitle: string;
+  readonly onSaveEntry?: (body: SaveUserEntryBody) => Promise<SavedUserEntryResponse>;
+}
+
+function InlineHistoryQa({ gameTitle, onSaveEntry }: InlineHistoryQaProps) {
+  const { apiClient } = useAuth();
+  const ruleQa = useRuleQa(apiClient, gameTitle);
+
+  const handleSave = useCallback(
+    (body: SaveUserEntryBody) => {
+      if (!onSaveEntry) {
+        return Promise.reject(new Error("Saving is unavailable."));
+      }
+      return onSaveEntry(body);
+    },
+    [onSaveEntry],
+  );
+
+  return (
+    <RuleQaPanel
+      gameTitle={gameTitle}
+      entries={ruleQa.entries}
+      isSubmitting={ruleQa.isSubmitting}
+      error={ruleQa.error}
+      onAsk={ruleQa.askQuestion}
+      compact
+      renderAnswerAction={
+        onSaveEntry
+          ? (answer) => (
+              <SaveEntryButton
+                payload={buildQaSavePayload(gameTitle, answer)}
+                onSave={handleSave}
+              />
+            )
+          : undefined
+      }
+    />
   );
 }

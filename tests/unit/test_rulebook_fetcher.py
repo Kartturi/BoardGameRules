@@ -59,9 +59,11 @@ def test_should_load_and_validate_fetcher_settings_from_env(tmp_path: Path) -> N
     )
 
     # Act
+    default_settings = FetcherSettings.from_env(environ={}, dotenv_path=tmp_path / "missing.env")
     settings = FetcherSettings.from_env(environ={}, dotenv_path=dotenv_file)
 
     # Assert
+    assert default_settings.gemini_search_model == "gemini-3.5-flash-lite"
     assert settings.gemini_search_model == "gemini-2.5-flash"
     assert "secret-key" not in repr(settings)
 

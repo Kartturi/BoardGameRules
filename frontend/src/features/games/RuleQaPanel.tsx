@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
 
 import type { RuleAnswerResponse } from "../../api/types";
 import { ErrorBanner } from "../../components/ErrorBanner";
@@ -19,6 +19,7 @@ export interface RuleQaPanelProps {
   readonly error: string | null;
   readonly onAsk: (question: string) => Promise<boolean>;
   readonly renderAnswerAction?: (answer: RuleAnswerResponse) => ReactNode;
+  readonly compact?: boolean;
 }
 
 export function RuleQaPanel({
@@ -28,7 +29,9 @@ export function RuleQaPanel({
   error,
   onAsk,
   renderAnswerAction,
+  compact = false,
 }: RuleQaPanelProps) {
+  const questionInputId = useId();
   const [question, setQuestion] = useState("");
   const trimmedLength = question.trim().length;
   const showCharCounter = question.length >= CHAR_COUNTER_THRESHOLD;
@@ -46,10 +49,20 @@ export function RuleQaPanel({
   }
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+    <div className={compact ? "space-y-4" : "space-y-6"}>
+      <section
+        className={
+          compact
+            ? "rounded-xl border border-slate-200 bg-slate-50/70 p-4"
+            : "rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
+        }
+      >
         <div className="space-y-1">
-          <h2 className="text-xl font-bold text-slate-900">Ask a Rule Question</h2>
+          {compact ? (
+            <h3 className="text-sm font-bold text-slate-900">Ask a Rule Question</h3>
+          ) : (
+            <h2 className="text-xl font-bold text-slate-900">Ask a Rule Question</h2>
+          )}
           <p className="text-sm text-slate-600">
             Ask specific questions about <span className="font-medium">{gameTitle}</span> and
             inspect quoted rulebook excerpts.
@@ -63,18 +76,18 @@ export function RuleQaPanel({
           className="mt-4 space-y-3"
         >
           <div>
-            <label htmlFor="qa-question-input" className="sr-only">
+            <label htmlFor={questionInputId} className="sr-only">
               Rule question
             </label>
             <textarea
-              id="qa-question-input"
+              id={questionInputId}
               rows={2}
               maxLength={MAX_QUESTION_LENGTH}
               value={question}
               onChange={(event) => setQuestion(event.target.value)}
               disabled={isSubmitting}
               placeholder={`e.g., How does trading or tie-breaking work in ${gameTitle}?`}
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 shadow-xs focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:bg-slate-100"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-xs focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:bg-slate-100"
             />
             {showCharCounter ? (
               <p className="mt-1 text-right text-xs text-slate-500">
@@ -108,9 +121,11 @@ export function RuleQaPanel({
       </section>
 
       {entries.length === 0 && !isSubmitting ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
-          Ask any rulebook question above to start a Q&amp;A thread for {gameTitle}.
-        </div>
+        compact ? null : (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
+            Ask any rulebook question above to start a Q&amp;A thread for {gameTitle}.
+          </div>
+        )
       ) : (
         <div className="space-y-4">
           {entries.map((entry) => (

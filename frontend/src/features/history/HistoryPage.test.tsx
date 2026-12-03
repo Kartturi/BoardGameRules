@@ -79,6 +79,97 @@ describe("HistoryPage", () => {
     });
     expect(screen.getByRole("link", { name: "Browse Games" })).toHaveAttribute("href", "/games");
   });
+
+  it("should_ask_and_save_follow_up_question_inline_and_render_workspace_qa_link", async () => {
+    const user = userEvent.setup();
+    const initialEntries: readonly SavedUserEntryResponse[] = [
+      {
+        entry_id: "e-1",
+        game_id: "catan",
+        game_title: "Catan",
+        entry_type: "full_rules",
+        prompt_or_heading: "Catan — Full Rules",
+        content_markdown: "# Catan\nBuild settlements.",
+        source: "manual_pdf",
+        created_at: "2026-01-15T12:00:00Z",
+      },
+    ];
+
+    const mockFetch = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/auth/config")) {
+        return createJsonResponse({ auth_mode: "dev_local", google_client_id: null });
+      }
+      if (url.endsWith("/api/v1/auth/me")) {
+        return createJsonResponse({
+          user_id: "u-1",
+          email: "player@example.com",
+          display_name: "Player",
+          is_admin: false,
+          created_at: "2026-01-01T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/history") && (!init?.method || init.method === "GET")) {
+        return createJsonResponse({ entries: initialEntries });
+      }
+      if (url.endsWith("/api/v1/games/ask") && init?.method === "POST") {
+        return createJsonResponse({
+          game_id: "catan",
+          question: "How does trading work?",
+          answer_markdown: "Players may trade with the bank **4:1**.",
+          citations: [],
+          source: "manual_pdf",
+          found_in_rules: true,
+          is_verified: true,
+        });
+      }
+      if (url.endsWith("/api/v1/history") && init?.method === "POST") {
+        return createJsonResponse(
+          {
+            entry_id: "e-new",
+            game_id: "catan",
+            game_title: "Catan",
+            entry_type: "qa_answer",
+            prompt_or_heading: "How does trading work?",
+            content_markdown: "Players may trade with the bank **4:1**.",
+            source: "manual_pdf",
+            created_at: "2026-01-17T12:00:00Z",
+          },
+          201,
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    renderHistoryPage(mockFetch);
+
+    await waitFor(() => {
+      expect(screen.getByText("Catan — Full Rules")).toBeInTheDocument();
+    });
+
+    expect(screen.getByRole("link", { name: "Open Q&A" })).toHaveAttribute(
+      "href",
+      "/games/catan?tab=qa",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Ask Question" }));
+    await user.type(screen.getByLabelText("Rule question"), "How does trading work?");
+    const submitButtons = screen.getAllByRole("button", { name: "Ask Question" });
+    const submitButton = submitButtons[submitButtons.length - 1];
+    if (!submitButton) {
+      throw new Error("Expected submit button.");
+    }
+    await user.click(submitButton);
+
+    await waitFor(() => {
+      expect(screen.getByText("4:1")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Save to History" }));
+    await waitFor(() => {
+      expect(screen.getAllByText("How does trading work?").length).toBeGreaterThanOrEqual(2);
+    });
+  });
 });
 
 function renderHistoryPage(fetchImpl: typeof fetch) {

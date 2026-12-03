@@ -12,7 +12,7 @@ from boardgamerules.config import (
     OptionalStr,
 )
 
-_DEFAULT_GEMINI_SEARCH_MODEL = "gemini-2.5-flash"
+_DEFAULT_GEMINI_SEARCH_MODEL = "gemini-3.5-flash-lite"
 _DEFAULT_USER_AGENT = "BoardGameRules/0.1"
 _DEFAULT_MAX_PDF_BYTES = 50 * 1024 * 1024
 

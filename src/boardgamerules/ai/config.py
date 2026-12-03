@@ -12,7 +12,7 @@ from boardgamerules.config import (
     OptionalStr,
 )
 
-_DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+_DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 _DEFAULT_TEMPERATURE = 0.2
 _DEFAULT_MAX_OUTPUT_TOKENS = 4096
 _DEFAULT_MAX_CONTEXT_CHARS = 40_000

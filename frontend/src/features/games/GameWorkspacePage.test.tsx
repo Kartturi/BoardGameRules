@@ -418,6 +418,40 @@ describe("GameWorkspacePage", () => {
       expect(screen.getByRole("button", { name: "✓ Saved" })).toBeDisabled();
     });
   });
+
+  it("should_open_qa_tab_when_tab_query_param_is_qa_and_fallback_on_invalid_tab", async () => {
+    const manual = createManual({ game_id: "catan", game_title: "Catan", is_verified: true });
+    const mockFetch = createWorkspaceFetchMock(async (url) => {
+      if (url === "/api/v1/games/catan") {
+        return createJsonResponse(manual);
+      }
+      if (url === "/api/v1/games/catan/sections") {
+        return createJsonResponse({
+          game_id: "catan",
+          game_title: "Catan",
+          source: "manual_pdf",
+          is_verified: true,
+          sections: [],
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const { unmount } = renderWorkspace("/games/catan?tab=qa", mockFetch);
+
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: "Ask Q&A" })).toHaveAttribute("aria-selected", "true");
+    });
+    expect(screen.getByLabelText("Rule question")).toBeInTheDocument();
+
+    unmount();
+
+    renderWorkspace("/games/catan?tab=unknown", mockFetch);
+
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: "Rules" })).toHaveAttribute("aria-selected", "true");
+    });
+  });
 });
 
 function renderWorkspace(

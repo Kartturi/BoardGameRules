@@ -29,7 +29,7 @@ class RulebookUrlFinder(ABC):
 # web pages and PDF URLs returned by Google Search. We extract and prioritize these verified
 # grounding links ahead of any unverified URLs mentioned in the generated text.
 class GeminiRulebookUrlFinder(RulebookUrlFinder):
-    def __init__(self, client: Any, model: str = "gemini-2.5-flash") -> None:
+    def __init__(self, client: Any, model: str = "gemini-3.5-flash-lite") -> None:
         require_non_blank(model, "model")
         self._client = client
         self._model = model
