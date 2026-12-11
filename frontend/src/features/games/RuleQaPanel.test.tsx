@@ -77,7 +77,7 @@ describe("RuleQaPanel", () => {
     await waitFor(() => {
       expect(
         screen.getByText(
-          "This question was not explicitly covered in the indexed rulebook excerpts.",
+          "Not explicitly covered in the indexed rulebook excerpts — showing an unofficial AI answer.",
         ),
       ).toBeInTheDocument();
     });

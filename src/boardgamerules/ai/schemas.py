@@ -7,12 +7,27 @@ from collections.abc import Sequence
 from pydantic import BaseModel, Field
 
 from boardgamerules.domain.ai import GeneratedRuleAnswer, GeneratedRulebook, QuickRecap
-from boardgamerules.domain.exceptions import AiGenerationError, DomainValidationError
+from boardgamerules.domain.exceptions import (
+    AiGenerationError,
+    DomainValidationError,
+    UnknownGameError,
+)
 
 
+# CONCEPT: [AI Engineering] Abstention & Known-Entity Gating
+# Giving the model an explicit boolean exit door (is_known_game) lets it admit when a requested
+# title is gibberish or an unknown game instead of being forced by a rigid JSON schema to invent
+# fake rules. Real classic games without PDFs (like Rummy) still pass through cleanly.
 class FallbackRulesSchema(BaseModel):
+    is_known_game: bool = Field(
+        default=True,
+        description=(
+            "True only if this is a real, recognized board or card game whose rules you know. "
+            "False for gibberish, random words, or unfamiliar titles."
+        ),
+    )
     overview: str = Field(
-        description="High-level summary of the board game theme, components, and objective."
+        description="High-level summary of the game theme, components, and objective."
     )
     setup_steps: list[str] = Field(
         description="Step-by-step instructions to set up the game board and player components."
@@ -30,15 +45,24 @@ class FallbackRulesSchema(BaseModel):
 
 
 class QuickRecapSchema(BaseModel):
-    goal: str = Field(description="One-to-two sentence summary of the game objective.")
+    is_known_game: bool = Field(
+        default=True,
+        description=(
+            "True for grounded recaps or real, recognized games whose rules you know. "
+            "False only for ungrounded recaps of gibberish, random words, or unfamiliar titles."
+        ),
+    )
+    goal: str = Field(description="Plain-text one-to-two sentence summary of the game objective.")
     setup_highlights: list[str] = Field(
         default_factory=list,
-        description="Key initial setup highlights players need to know.",
+        description="Plain-text key initial setup highlights players need to know.",
     )
-    turn_summary: list[str] = Field(description="Concise summary of what players do on their turn.")
+    turn_summary: list[str] = Field(
+        description="Plain-text concise summary of what players do on their turn."
+    )
     key_rules_to_remember: list[str] = Field(
         default_factory=list,
-        description="Crucial rules and scoring reminders.",
+        description="Plain-text crucial rules and scoring reminders.",
     )
     cited_chunk_ids: list[str] = Field(
         default_factory=list,
@@ -48,7 +72,10 @@ class QuickRecapSchema(BaseModel):
 
 class RuleAnswerSchema(BaseModel):
     answer: str = Field(
-        description="Clear and concise direct answer to the player's rule question."
+        description=(
+            "Clear, natural, table-friendly Markdown answer to the player's rule question "
+            "(direct answer first, concise bullets or steps when helpful, bold key terms)."
+        )
     )
     found_in_rules: bool = Field(
         description="Whether the answer was explicitly found in the provided rulebook excerpts."
@@ -68,9 +95,13 @@ def map_fallback_rules_to_domain(
     schema: FallbackRulesSchema,
     game_title: str,
 ) -> GeneratedRulebook:
+    clean_title = game_title.strip()
+    if not schema.is_known_game:
+        raise UnknownGameError(clean_title)
+
     try:
         return GeneratedRulebook(
-            game_title=game_title.strip(),
+            game_title=clean_title,
             overview=schema.overview.strip(),
             setup_steps=_clean_string_list(schema.setup_steps),
             turn_structure=_clean_string_list(schema.turn_structure),
@@ -89,19 +120,25 @@ def map_quick_recap_to_domain(
     allowed_chunk_ids: Sequence[str],
     is_grounded: bool,
 ) -> QuickRecap:
+    clean_title = game_title.strip()
+    if not is_grounded and not schema.is_known_game:
+        raise UnknownGameError(clean_title)
+
     if not is_grounded:
-        cited_ids = ()
+        cited_ids: tuple[str, ...] = ()
+        effective_is_grounded = False
     else:
         cited_ids = _filter_cited_chunk_ids(schema.cited_chunk_ids, allowed_chunk_ids)
+        effective_is_grounded = bool(cited_ids)
 
     try:
         return QuickRecap(
-            game_title=game_title.strip(),
+            game_title=clean_title,
             goal=schema.goal.strip(),
             setup_highlights=_clean_string_list(schema.setup_highlights),
             turn_summary=_clean_string_list(schema.turn_summary),
             key_rules_to_remember=_clean_string_list(schema.key_rules_to_remember),
-            is_grounded=is_grounded,
+            is_grounded=effective_is_grounded,
             cited_chunk_ids=cited_ids,
         )
     except DomainValidationError as exc:

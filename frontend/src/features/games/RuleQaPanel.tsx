@@ -165,7 +165,7 @@ function QaAnswerCard({
           role="status"
           className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900"
         >
-          This question was not explicitly covered in the indexed rulebook excerpts.
+          Not explicitly covered in the indexed rulebook excerpts — showing an unofficial AI answer.
         </div>
       ) : null}
 

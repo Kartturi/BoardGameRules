@@ -32,16 +32,28 @@ class RulebookQuestion:
 
 
 # CONCEPT: [AI Engineering] Grounded RAG Question-Answering Pipeline
-# Rather than asking an LLM to answer board game rules from its pre-training memory (which
-# often hallucinates house rules or wrong editions), the RAG pipeline first retrieves the
-# top-k relevant rulebook chunks from the vector store. If no chunks exist for the game,
-# it fails fast with ManualNotFoundError so the caller can trigger a verified fallback
-# rather than letting the LLM guess without context.
+# Rather than asking an AI to answer board game rules from its general memory (which often
+# mixes up editions or invents house rules), this pipeline first searches the indexed rulebook
+# for the most relevant passages. If no passages exist for the game, it fails fast with
+# ManualNotFoundError so the caller can use a fallback instead of letting the AI guess.
 async def answer_rulebook_question(
     rag_engine: RagEngine,
     ai_generator: AiRuleGenerator,
     query: RulebookQuestion,
 ) -> RuleAnswer:
+    retrieved_chunks = await _retrieve_rulebook_chunks(rag_engine, query)
+    generated_answer = await ai_generator.answer_question(
+        game_title=query.game_title,
+        question=query.question,
+        chunks=retrieved_chunks,
+    )
+    return _build_rule_answer(query, retrieved_chunks, generated_answer)
+
+
+async def _retrieve_rulebook_chunks(
+    rag_engine: RagEngine,
+    query: RulebookQuestion,
+) -> tuple[RuleChunk, ...]:
     retrieved_chunks = await rag_engine.search_chunks(
         game_id=query.game_id,
         query=query.question,
@@ -62,34 +74,41 @@ async def answer_rulebook_question(
             "question_length": len(query.question),
         },
     )
+    return retrieved_chunks
 
-    generated = await ai_generator.answer_question(
-        game_title=query.game_title,
-        question=query.question,
-        chunks=retrieved_chunks,
+
+def _build_rule_answer(
+    query: RulebookQuestion,
+    retrieved_chunks: tuple[RuleChunk, ...],
+    generated_answer: GeneratedRuleAnswer,
+) -> RuleAnswer:
+    citations = _select_citations(retrieved_chunks, generated_answer)
+    effective_source = (
+        query.source if generated_answer.found_in_rules else ManualSource.AI_GENERATED
     )
-    citations = _select_citations(retrieved_chunks, generated)
     return RuleAnswer(
         game_id=query.game_id,
         question=query.question,
-        answer_markdown=generated.answer_text,
+        answer_markdown=generated_answer.answer_text,
         citations=citations,
-        source=query.source,
-        found_in_rules=generated.found_in_rules,
+        source=effective_source,
+        found_in_rules=generated_answer.found_in_rules,
     )
 
 
 def _select_citations(
     retrieved_chunks: tuple[RuleChunk, ...],
-    generated: GeneratedRuleAnswer,
+    generated_answer: GeneratedRuleAnswer,
 ) -> tuple[RuleChunk, ...]:
-    if not generated.found_in_rules:
+    if not generated_answer.found_in_rules:
         return ()
-    if generated.cited_chunk_ids:
+    if generated_answer.cited_chunk_ids:
         chunk_map = {chunk.chunk_id: chunk for chunk in retrieved_chunks}
-        matched = tuple(
-            chunk_map[chunk_id] for chunk_id in generated.cited_chunk_ids if chunk_id in chunk_map
+        cited_chunks = tuple(
+            chunk_map[chunk_id]
+            for chunk_id in generated_answer.cited_chunk_ids
+            if chunk_id in chunk_map
         )
-        if matched:
-            return matched
+        if cited_chunks:
+            return cited_chunks
     return retrieved_chunks

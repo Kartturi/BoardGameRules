@@ -21,6 +21,7 @@ Each task is defined in a concise markdown file with an **Objective** and **Requ
 16. **[Task 10: React & TypeScript Frontend UI (Parent Epic)](done/task_010_react_typescript_frontend.md)**
 17. **[Task 14a: Saved History Inline Q&A & Workspace Deep-Link](done/task_014a_history_qa_ux.md)**
 18. **[Task 14b: PDF Page-1 Cover Thumbnails & Clean Upload Filenames](done/task_014b_pdf_cover_thumbnails.md)**
+19. **[Task 14c: AI Anti-Hallucination, Multi-Query Recap & Unofficial Q&A Fallback](done/task_014c_ai_grounding_and_fallback.md)**
 
 ## Task Backlog
 11. **[Task 11: Docker & Docker Compose Containerization](task_011_docker_containerization.md)**

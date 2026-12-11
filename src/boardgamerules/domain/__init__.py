@@ -30,6 +30,7 @@ from boardgamerules.domain.exceptions import (
     RagIngestionError,
     RulebookNotFoundError,
     StorageOperationError,
+    UnknownGameError,
 )
 from boardgamerules.domain.manual import FetchedRulebook, GameManual, PendingPdfManual
 from boardgamerules.domain.rag import RuleAnswer, RuleChunk
@@ -68,6 +69,7 @@ __all__ = [
     "SavedEntryType",
     "SavedUserEntry",
     "StorageOperationError",
+    "UnknownGameError",
     "UserHistoryRepository",
     "UserProfile",
     "UserRepository",

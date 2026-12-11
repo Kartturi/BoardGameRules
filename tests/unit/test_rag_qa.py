@@ -155,6 +155,7 @@ async def test_should_return_empty_citations_when_answer_is_not_found_in_rules()
     # Assert
     assert answer.found_in_rules is False
     assert answer.citations == ()
+    assert answer.source == ManualSource.AI_GENERATED
     await client.close()
 
 

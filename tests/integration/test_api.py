@@ -31,6 +31,7 @@ from boardgamerules.domain.exceptions import (
     AuthenticationError,
     RulebookNotFoundError,
     StorageOperationError,
+    UnknownGameError,
 )
 from boardgamerules.domain.manual import FetchedRulebook, GameManual
 from boardgamerules.domain.rag import RuleChunk
@@ -615,3 +616,22 @@ async def test_should_reject_extra_fields_on_request_bodies_with_422(tmp_path: P
 
     # Assert
     assert response.status_code == 422
+
+
+@pytest.mark.anyio
+async def test_should_return_404_when_ai_rejects_unknown_game(tmp_path: Path) -> None:
+    # Arrange
+    ai_generator = _FakeAiRuleGenerator(fail_with=UnknownGameError("blorbxyz"))
+
+    # Act
+    async with _open_test_api(tmp_path, ai_generator=ai_generator) as (client, _, _):
+        headers = await _dev_login_headers(client)
+        response = await client.post(
+            "/api/v1/games/resolve",
+            headers=headers,
+            json={"game_title": "blorbxyz"},
+        )
+
+    # Assert
+    assert response.status_code == 404
+    assert "blorbxyz" in response.json()["detail"]

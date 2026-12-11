@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
+import re
 import uuid
 import weakref
 
@@ -24,7 +26,7 @@ from boardgamerules.domain.exceptions import (
     RulebookNotFoundError,
 )
 from boardgamerules.domain.manual import GameManual
-from boardgamerules.domain.rag import RuleAnswer
+from boardgamerules.domain.rag import RuleAnswer, RuleChunk
 from boardgamerules.domain.user import SavedUserEntry
 from boardgamerules.domain.validators import normalize_game_id, require_non_blank
 from boardgamerules.orchestrator.models import (
@@ -96,9 +98,8 @@ class RuleOrchestrator:
         resolved = await self.resolve_rules(game_title)
 
         if resolved.manual.is_verified:
-            chunks = await self._rag_engine.search_chunks(
+            chunks = await self._select_overview_chunks(
                 game_id=resolved.manual.game_id,
-                query=_QUICK_RECAP_QUERY,
                 top_k=top_k,
             )
             if not chunks:
@@ -295,11 +296,66 @@ class RuleOrchestrator:
             found_in_rules=False,
         )
 
+    # CONCEPT: [AI Engineering] Full-Document vs. Multi-Query Context Selection
+    # A single short vector search often misses setup or scoring sections in a multi-page
+    # rulebook, which tempts the model to fill gaps from memory. When the whole rulebook fits
+    # inside our prompt budget we feed every page in order; for very long rulebooks we run
+    # several focused searches in parallel and sort the combined excerpts back into page order.
+    async def _select_overview_chunks(
+        self,
+        game_id: str,
+        top_k: int,
+    ) -> tuple[RuleChunk, ...]:
+        all_chunks = await self._rag_engine.list_game_chunks(game_id)
+        if not all_chunks:
+            return ()
+
+        total_chars = sum(len(chunk.text) for chunk in all_chunks)
+        if total_chars <= _OVERVIEW_FULL_CONTEXT_CHARS:
+            return _sort_chunks_by_page_order(all_chunks)
+
+        per_query_k = max(3, math.ceil(top_k / 2))
+        query_results = await asyncio.gather(
+            *(
+                self._rag_engine.search_chunks(game_id=game_id, query=query, top_k=per_query_k)
+                for query in _OVERVIEW_RETRIEVAL_QUERIES
+            )
+        )
+        deduped: dict[str, RuleChunk] = {}
+        for batch in query_results:
+            for chunk in batch:
+                deduped.setdefault(chunk.chunk_id, chunk)
+        return _sort_chunks_by_page_order(tuple(deduped.values()))
+
 
 _MAX_TOP_K = 50
-_QUICK_RECAP_QUERY = "game objective setup turn structure winning conditions key rules"
+_OVERVIEW_FULL_CONTEXT_CHARS = 32_000
+_OVERVIEW_RETRIEVAL_QUERIES = (
+    "game objective components initial setup",
+    "turn structure phases player actions movement",
+    "scoring end of game winning conditions special rules",
+)
+_DIGIT_GROUP_PATTERN = re.compile(r"(\d+)")
 
 
 def _validate_top_k(top_k: int) -> None:
     if isinstance(top_k, bool) or not isinstance(top_k, int) or top_k < 1 or top_k > _MAX_TOP_K:
         raise DomainValidationError(f"top_k must be an integer between 1 and {_MAX_TOP_K}.")
+
+
+def _natural_chunk_sort_key(chunk_id: str) -> tuple[tuple[int, int | str], ...]:
+    parts = _DIGIT_GROUP_PATTERN.split(chunk_id)
+    return tuple((0, int(part)) if part.isdigit() else (1, part) for part in parts if part)
+
+
+def _sort_chunks_by_page_order(chunks: tuple[RuleChunk, ...]) -> tuple[RuleChunk, ...]:
+    return tuple(
+        sorted(
+            chunks,
+            key=lambda chunk: (
+                chunk.page_number is None,
+                chunk.page_number or 0,
+                _natural_chunk_sort_key(chunk.chunk_id),
+            ),
+        )
+    )

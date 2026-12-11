@@ -27,6 +27,12 @@ class RulebookNotFoundError(BoardGameRulesError):
         super().__init__(f"Could not find an online rulebook for '{game_title}'.")
 
 
+class UnknownGameError(BoardGameRulesError):
+    def __init__(self, game_title: str) -> None:
+        self.game_title = game_title
+        super().__init__(f"'{game_title}' is not a recognized board or card game with known rules.")
+
+
 class ExternalRuleFetchError(BoardGameRulesError):
     pass
 

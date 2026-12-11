@@ -19,6 +19,7 @@ from boardgamerules.domain.exceptions import (
     RagIngestionError,
     RulebookNotFoundError,
     StorageOperationError,
+    UnknownGameError,
 )
 
 logger = logging.getLogger(__name__)
@@ -34,6 +35,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AuthorizationError, _handle_authorization_error)
     app.add_exception_handler(ManualNotFoundError, _handle_not_found_error)
     app.add_exception_handler(RulebookNotFoundError, _handle_not_found_error)
+    app.add_exception_handler(UnknownGameError, _handle_not_found_error)
     app.add_exception_handler(PayloadTooLargeError, _handle_payload_too_large)
     app.add_exception_handler(AiGenerationError, _handle_upstream_error)
     app.add_exception_handler(ExternalRuleFetchError, _handle_upstream_error)
@@ -60,7 +62,7 @@ async def _handle_authorization_error(_: Request, exc: AuthorizationError) -> JS
 
 
 async def _handle_not_found_error(
-    _: Request, exc: ManualNotFoundError | RulebookNotFoundError
+    _: Request, exc: ManualNotFoundError | RulebookNotFoundError | UnknownGameError
 ) -> JSONResponse:
     return JSONResponse(status_code=404, content={"detail": str(exc)})
 

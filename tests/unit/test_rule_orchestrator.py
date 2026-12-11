@@ -21,6 +21,7 @@ from boardgamerules.domain.exceptions import (
     RagIngestionError,
     RulebookNotFoundError,
     StorageOperationError,
+    UnknownGameError,
 )
 from boardgamerules.domain.manual import FetchedRulebook, GameManual
 from boardgamerules.domain.rag import RuleChunk
@@ -79,9 +80,12 @@ class _FakeAiRuleGenerator(AiRuleGenerator):
         self.qa_call_count = 0
         self.last_recap_chunks: Sequence[RuleChunk] = ()
         self.last_qa_chunks: Sequence[RuleChunk] = ()
+        self.fail_fallback_with: Exception | None = None
 
     async def generate_fallback_rules(self, game_title: str) -> GeneratedRulebook:
         self.fallback_call_count += 1
+        if self.fail_fallback_with is not None:
+            raise self.fail_fallback_with
         return GeneratedRulebook(
             game_title=game_title,
             overview=f"Overview of {game_title}",
@@ -601,3 +605,127 @@ async def test_should_fail_fast_with_validation_error_when_inputs_or_top_k_are_i
     if not user_id.strip():
         with pytest.raises(DomainValidationError):
             await orchestrator.list_user_history(user_id)
+
+
+@pytest.mark.anyio
+async def test_should_use_all_ordered_chunks_for_quick_recap_when_rulebook_fits_budget(
+    base_dependencies: OrchestratorDependencies,
+) -> None:
+    # Arrange
+    manual = GameManual(
+        manual_id="m-catan",
+        game_id="catan",
+        game_title="Catan",
+        source=ManualSource.MANUAL_PDF,
+        status=ManualStatus.READY,
+    )
+    await base_dependencies.manual_repo.save_manual(manual)
+    chunks = (
+        RuleChunk(
+            game_id="catan",
+            chunk_id="catan-p2-c10",
+            page_number=2,
+            section_title="Scoring",
+            text="Reach 10 victory points to win.",
+        ),
+        RuleChunk(
+            game_id="catan",
+            chunk_id="catan-p1-c2",
+            page_number=1,
+            section_title="Setup",
+            text="Place two starting settlements.",
+        ),
+        RuleChunk(
+            game_id="catan",
+            chunk_id="catan-p2-c3",
+            page_number=2,
+            section_title="Trading",
+            text="Trade resources on your turn.",
+        ),
+    )
+    await base_dependencies.rag_engine.index_chunks(chunks)
+    orchestrator = RuleOrchestrator(base_dependencies)
+    fake_ai = base_dependencies.ai_generator
+    assert isinstance(fake_ai, _FakeAiRuleGenerator)
+
+    # Act
+    recap = await orchestrator.generate_quick_recap("Catan", top_k=2)
+
+    # Assert
+    assert recap.is_grounded is True
+    assert [chunk.chunk_id for chunk in fake_ai.last_recap_chunks] == [
+        "catan-p1-c2",
+        "catan-p2-c3",
+        "catan-p2-c10",
+    ]
+
+
+@pytest.mark.anyio
+async def test_should_use_multi_query_retrieval_when_rulebook_exceeds_overview_budget(
+    base_dependencies: OrchestratorDependencies,
+) -> None:
+    # Arrange
+    manual = GameManual(
+        manual_id="m-huge",
+        game_id="huge-game",
+        game_title="Huge Game",
+        source=ManualSource.MANUAL_PDF,
+        status=ManualStatus.READY,
+    )
+    await base_dependencies.manual_repo.save_manual(manual)
+    long_body = "x" * 17_000
+    chunks = (
+        RuleChunk(
+            game_id="huge-game",
+            chunk_id="huge-p1-c1",
+            page_number=1,
+            section_title="Setup",
+            text=f"Game objective and initial setup. {long_body}",
+        ),
+        RuleChunk(
+            game_id="huge-game",
+            chunk_id="huge-p2-c2",
+            page_number=2,
+            section_title="Turn",
+            text=f"Turn structure and player actions. {long_body}",
+        ),
+        RuleChunk(
+            game_id="huge-game",
+            chunk_id="huge-p3-c3",
+            page_number=3,
+            section_title="Scoring",
+            text=f"Scoring and winning conditions. {long_body}",
+        ),
+    )
+    await base_dependencies.rag_engine.index_chunks(chunks)
+    orchestrator = RuleOrchestrator(base_dependencies)
+    fake_ai = base_dependencies.ai_generator
+    assert isinstance(fake_ai, _FakeAiRuleGenerator)
+
+    # Act
+    recap = await orchestrator.generate_quick_recap("Huge Game", top_k=6)
+
+    # Assert
+    assert recap.is_grounded is True
+    assert [chunk.chunk_id for chunk in fake_ai.last_recap_chunks] == [
+        "huge-p1-c1",
+        "huge-p2-c2",
+        "huge-p3-c3",
+    ]
+
+
+@pytest.mark.anyio
+async def test_should_not_persist_manual_when_fallback_raises_unknown_game_error(
+    base_dependencies: OrchestratorDependencies,
+) -> None:
+    # Arrange
+    fake_ai = base_dependencies.ai_generator
+    assert isinstance(fake_ai, _FakeAiRuleGenerator)
+    fake_ai.fail_fallback_with = UnknownGameError("blorbxyz")
+    orchestrator = RuleOrchestrator(base_dependencies)
+
+    # Act / Assert
+    with pytest.raises(UnknownGameError, match="blorbxyz"):
+        await orchestrator.resolve_rules("blorbxyz")
+
+    assert await base_dependencies.manual_repo.get_active_manual("blorbxyz") is None

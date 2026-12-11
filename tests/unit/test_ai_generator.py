@@ -13,6 +13,7 @@ from boardgamerules.ai import (
     GeminiAiRuleGenerator,
     QuickRecapSchema,
     RuleAnswerSchema,
+    build_fallback_rules_prompt,
     build_quick_recap_prompt,
     build_rule_answer_prompt,
     create_gemini_ai_generator,
@@ -28,6 +29,7 @@ from boardgamerules.domain import (
     ManualSource,
     QuickRecap,
     RuleChunk,
+    UnknownGameError,
 )
 
 
@@ -490,3 +492,99 @@ def test_should_validate_domain_model_invariants_and_markdown_generation() -> No
     )
     with pytest.raises(AiGenerationError, match="failed validation"):
         map_rule_answer_to_domain(empty_answer, (), is_grounded=False)
+
+
+def test_should_raise_unknown_game_error_when_fallback_rules_marks_game_unknown() -> None:
+    # Arrange
+    schema = FallbackRulesSchema(
+        is_known_game=False,
+        overview="",
+        setup_steps=[],
+        turn_structure=[],
+        winning_condition="",
+    )
+
+    # Act / Assert
+    with pytest.raises(UnknownGameError, match="blorbxyz"):
+        map_fallback_rules_to_domain(schema, "blorbxyz")
+
+
+def test_should_raise_unknown_game_error_when_ungrounded_recap_marks_game_unknown() -> None:
+    # Arrange
+    schema = QuickRecapSchema(
+        is_known_game=False,
+        goal="",
+        turn_summary=[],
+    )
+
+    # Act / Assert
+    with pytest.raises(UnknownGameError, match="blorbxyz"):
+        map_quick_recap_to_domain(schema, "blorbxyz", (), is_grounded=False)
+
+
+def test_should_not_raise_unknown_game_error_for_grounded_niche_pdf_recap() -> None:
+    # Arrange
+    schema = QuickRecapSchema(
+        is_known_game=False,
+        goal="Collect 5 star gems.",
+        turn_summary=["Draw a gem token."],
+        cited_chunk_ids=["zlorbax-p1-c0001"],
+    )
+
+    # Act
+    recap = map_quick_recap_to_domain(
+        schema,
+        "Zlorbax Tactics",
+        ("zlorbax-p1-c0001",),
+        is_grounded=True,
+    )
+
+    # Assert
+    assert recap.is_grounded is True
+    assert recap.cited_chunk_ids == ("zlorbax-p1-c0001",)
+
+
+def test_should_mark_recap_ungrounded_when_grounded_recap_cites_no_valid_chunks() -> None:
+    # Arrange
+    schema = QuickRecapSchema(
+        is_known_game=True,
+        goal="Collect 10 points.",
+        turn_summary=["Roll dice."],
+        cited_chunk_ids=["hallucinated-id"],
+    )
+
+    # Act
+    recap = map_quick_recap_to_domain(
+        schema,
+        "Catan",
+        ("catan-p1-c0001",),
+        is_grounded=True,
+    )
+
+    # Assert
+    assert recap.is_grounded is False
+    assert recap.cited_chunk_ids == ()
+
+
+def test_should_include_known_game_gate_and_markdown_guidance_in_prompts() -> None:
+    # Arrange
+    chunk = RuleChunk(
+        game_id="catan",
+        chunk_id="catan-p1-c0001",
+        page_number=1,
+        section_title="Robber",
+        text="Rolling 7 moves the robber.",
+    )
+
+    # Act
+    fallback_prompt = build_fallback_rules_prompt("Rummy")
+    ungrounded_recap_prompt = build_quick_recap_prompt("Rummy", ())
+    grounded_recap_prompt = build_quick_recap_prompt("Catan", (chunk,))
+    answer_prompt = build_rule_answer_prompt("Catan", "How does 7 work?", (chunk,))
+
+    # Assert
+    assert "is_known_game" in fallback_prompt.system_instruction
+    assert "is_known_game" in ungrounded_recap_prompt.system_instruction
+    assert "without Markdown syntax" in grounded_recap_prompt.system_instruction
+    assert "table-friendly Markdown" in answer_prompt.system_instruction
+    assert "Unofficial AI Answer" in answer_prompt.system_instruction
