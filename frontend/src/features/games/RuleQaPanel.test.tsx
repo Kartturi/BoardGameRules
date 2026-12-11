@@ -116,6 +116,48 @@ describe("RuleQaPanel", () => {
 
     expect(mockFetch).not.toHaveBeenCalled();
   });
+
+  it("should_prepend_newest_question_at_top_when_multiple_questions_asked", async () => {
+    const user = userEvent.setup();
+    const mockFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        createJsonResponse(
+          createRuleAnswer({
+            question: "First question?",
+            answer_markdown: "First answer.",
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        createJsonResponse(
+          createRuleAnswer({
+            question: "Second question?",
+            answer_markdown: "Second answer.",
+          }),
+        ),
+      );
+
+    render(<RuleQaHarness fetchImpl={mockFetch} />);
+
+    const input = screen.getByLabelText("Rule question");
+    await user.type(input, "First question?");
+    await user.click(screen.getByRole("button", { name: "Ask Question" }));
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "First question?" })).toBeInTheDocument();
+    });
+
+    await user.type(input, "Second question?");
+    await user.click(screen.getByRole("button", { name: "Ask Question" }));
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Second question?" })).toBeInTheDocument();
+    });
+
+    const headings = screen
+      .getAllByRole("heading", { level: 3 })
+      .map((heading) => heading.textContent);
+    expect(headings).toEqual(["Second question?", "First question?"]);
+  });
 });
 
 function RuleQaHarness({ fetchImpl }: { readonly fetchImpl: typeof fetch }) {

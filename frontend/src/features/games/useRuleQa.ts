@@ -57,7 +57,7 @@ export function useRuleQa(apiClient: ApiClient, gameTitle: string): RuleQaState 
         }
         const entryId = `qa-${nextEntryNumberRef.current}`;
         nextEntryNumberRef.current += 1;
-        setEntries((previous) => [...previous, { id: entryId, answer }]);
+        setEntries((previous) => [{ id: entryId, answer }, ...previous]);
         return true;
       } catch (requestError) {
         if (!controller.signal.aborted && !isAbortError(requestError)) {
