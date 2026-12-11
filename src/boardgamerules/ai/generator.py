@@ -16,6 +16,7 @@ from boardgamerules.ai.config import AiSettings
 from boardgamerules.ai.prompts import (
     PromptBundle,
     build_fallback_rules_prompt,
+    build_grounded_rules_prompt,
     build_quick_recap_prompt,
     build_rule_answer_prompt,
 )
@@ -29,6 +30,7 @@ from boardgamerules.ai.schemas import (
 )
 from boardgamerules.domain.ai import GeneratedRuleAnswer, GeneratedRulebook, QuickRecap
 from boardgamerules.domain.contracts import AiRuleGenerator
+from boardgamerules.domain.enums import ManualSource
 from boardgamerules.domain.exceptions import AiGenerationError, DomainValidationError
 from boardgamerules.domain.rag import RuleChunk
 from boardgamerules.domain.validators import require_non_blank
@@ -58,6 +60,29 @@ class GeminiAiRuleGenerator(AiRuleGenerator):
             operation="generate_fallback_rules",
         )
         return map_fallback_rules_to_domain(schema, game_title)
+
+    async def generate_grounded_rules(
+        self,
+        game_title: str,
+        chunks: Sequence[RuleChunk],
+    ) -> GeneratedRulebook:
+        require_non_blank(game_title, "game_title")
+        prompt = build_grounded_rules_prompt(game_title, chunks, self._settings.max_context_chars)
+        logger.debug(
+            "Synthesizing grounded rules summary via Gemini",
+            extra={"model": self._settings.gemini_model, "chunk_count": len(chunks)},
+        )
+        schema = await self._generate_with_retry(
+            prompt=prompt,
+            schema_cls=FallbackRulesSchema,
+            operation="generate_grounded_rules",
+        )
+        return map_fallback_rules_to_domain(
+            schema,
+            game_title,
+            source=ManualSource.INTERNET_API,
+            is_grounded=True,
+        )
 
     async def generate_quick_recap(
         self,
@@ -140,8 +165,8 @@ class GeminiAiRuleGenerator(AiRuleGenerator):
             except AiGenerationError:
                 raise
             except Exception as exc:
-                if _is_rate_limit_error(exc) and attempt < self._settings.max_retries:
-                    await self._wait_for_rate_limit_backoff(exc, operation, attempt)
+                if _is_retryable_api_error(exc) and attempt < self._settings.max_retries:
+                    await self._wait_for_retry_backoff(exc, operation, attempt)
                     continue
 
                 raise AiGenerationError(
@@ -167,7 +192,7 @@ class GeminiAiRuleGenerator(AiRuleGenerator):
             thinking_config=_build_thinking_config(self._settings.gemini_model),
         )
 
-    async def _wait_for_rate_limit_backoff(
+    async def _wait_for_retry_backoff(
         self,
         exc: Exception,
         operation: str,
@@ -179,12 +204,13 @@ class GeminiAiRuleGenerator(AiRuleGenerator):
             self._settings.max_retry_wait_seconds,
         )
         logger.warning(
-            "Gemini rate limit hit during rule generation; retrying after backoff",
+            "Gemini transient error hit during rule generation; retrying after backoff",
             extra={
                 "model": self._settings.gemini_model,
                 "operation": operation,
                 "attempt": attempt + 1,
                 "wait_seconds": wait_seconds,
+                "error_type": type(exc).__name__,
             },
         )
         await asyncio.sleep(wait_seconds)
@@ -242,11 +268,24 @@ def _parse_structured_response[SchemaT: BaseModel](
         ) from exc
 
 
-def _is_rate_limit_error(exc: Exception) -> bool:
-    if getattr(exc, "code", None) == 429:
+def _is_retryable_api_error(exc: Exception) -> bool:
+    code = getattr(exc, "code", None)
+    if code in {429, 500, 502, 503, 504}:
         return True
     message = str(exc).upper()
-    return "429" in message or "RESOURCE_EXHAUSTED" in message
+    return any(
+        marker in message
+        for marker in (
+            "429",
+            "RESOURCE_EXHAUSTED",
+            "500",
+            "502",
+            "503",
+            "504",
+            "UNAVAILABLE",
+            "SERVICE UNAVAILABLE",
+        )
+    )
 
 
 def _parse_retry_delay_seconds(error_text: str, default_seconds: float, max_wait: float) -> float:

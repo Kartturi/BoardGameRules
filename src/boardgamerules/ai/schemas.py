@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from pydantic import BaseModel, Field
 
 from boardgamerules.domain.ai import GeneratedRuleAnswer, GeneratedRulebook, QuickRecap
+from boardgamerules.domain.enums import ManualSource
 from boardgamerules.domain.exceptions import (
     AiGenerationError,
     DomainValidationError,
@@ -94,9 +95,12 @@ class RuleAnswerSchema(BaseModel):
 def map_fallback_rules_to_domain(
     schema: FallbackRulesSchema,
     game_title: str,
+    *,
+    source: ManualSource = ManualSource.AI_GENERATED,
+    is_grounded: bool = False,
 ) -> GeneratedRulebook:
     clean_title = game_title.strip()
-    if not schema.is_known_game:
+    if not is_grounded and not schema.is_known_game:
         raise UnknownGameError(clean_title)
 
     try:
@@ -107,6 +111,7 @@ def map_fallback_rules_to_domain(
             turn_structure=_clean_string_list(schema.turn_structure),
             winning_condition=schema.winning_condition.strip(),
             key_rules=_clean_string_list(schema.key_rules),
+            source=source,
         )
     except DomainValidationError as exc:
         raise AiGenerationError(

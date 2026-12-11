@@ -588,3 +588,73 @@ def test_should_include_known_game_gate_and_markdown_guidance_in_prompts() -> No
     assert "without Markdown syntax" in grounded_recap_prompt.system_instruction
     assert "table-friendly Markdown" in answer_prompt.system_instruction
     assert "Unofficial AI Answer" in answer_prompt.system_instruction
+
+
+@pytest.mark.anyio
+async def test_should_generate_grounded_rules_with_internet_api_source_and_markdown() -> None:
+    # Arrange
+    chunk = RuleChunk(
+        game_id="azul",
+        chunk_id="azul-p1-c0001",
+        page_number=1,
+        section_title="Setup",
+        text="Place 5 factory displays in the center and fill each with 4 tiles.",
+    )
+    parsed_schema = FallbackRulesSchema(
+        is_known_game=False,
+        overview="Draft colored tiles from factory displays to decorate your palace wall.",
+        setup_steps=["Place factory displays in the center."],
+        turn_structure=["Draft all tiles of one color from a factory display."],
+        winning_condition="Highest score after a player completes a horizontal row.",
+        key_rules=["Overflow tiles go to the floor line."],
+    )
+
+    async def _handler(_model: str, _contents: str, _config: Any) -> _FakeResponse:
+        return _FakeResponse(parsed=parsed_schema)
+
+    client = _FakeClient(_handler)
+    generator = GeminiAiRuleGenerator(client=client)
+
+    # Act
+    rulebook = await generator.generate_grounded_rules("Azul", (chunk,))
+
+    # Assert
+    assert rulebook.source == ManualSource.INTERNET_API
+    assert rulebook.is_verified is True
+    markdown = rulebook.to_markdown()
+    assert "## Overview" in markdown
+    assert "## Setup" in markdown
+    assert "## Turn Structure" in markdown
+    assert "## Winning Condition" in markdown
+
+
+@pytest.mark.anyio
+async def test_should_retry_on_503_service_unavailable_and_succeed() -> None:
+    # Arrange
+    parsed_schema = FallbackRulesSchema(
+        is_known_game=True,
+        overview="Classic property trading game.",
+        setup_steps=["Deal $1500 to each player."],
+        turn_structure=["Roll dice and move token."],
+        winning_condition="Last solvent player wins.",
+    )
+    attempts = 0
+
+    async def _handler(_model: str, _contents: str, _config: Any) -> _FakeResponse:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError("503 Service Unavailable")
+        return _FakeResponse(parsed=parsed_schema)
+
+    generator = GeminiAiRuleGenerator(
+        client=_FakeClient(_handler),
+        settings=AiSettings(max_retries=2, base_retry_seconds=0.0, max_retry_wait_seconds=0.0),
+    )
+
+    # Act
+    rulebook = await generator.generate_fallback_rules("Monopoly")
+
+    # Assert
+    assert attempts == 2
+    assert rulebook.overview == "Classic property trading game."

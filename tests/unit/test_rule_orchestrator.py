@@ -729,3 +729,113 @@ async def test_should_not_persist_manual_when_fallback_raises_unknown_game_error
         await orchestrator.resolve_rules("blorbxyz")
 
     assert await base_dependencies.manual_repo.get_active_manual("blorbxyz") is None
+
+
+@pytest.mark.anyio
+async def test_should_synthesize_and_persist_summary_markdown_when_resolving_via_internet_fetch(
+    base_dependencies: OrchestratorDependencies,
+) -> None:
+    # Arrange
+    class _SummarizingAiGenerator(_FakeAiRuleGenerator):
+        async def generate_grounded_rules(
+            self,
+            game_title: str,
+            chunks: Sequence[RuleChunk],
+        ) -> GeneratedRulebook:
+            assert chunks
+            return GeneratedRulebook(
+                game_title=game_title,
+                overview="Draft tiles to score rows and columns.",
+                setup_steps=("Deal 4 tiles to each factory display.",),
+                turn_structure=("Pick all tiles of one color.",),
+                winning_condition="Most points when a horizontal line is complete.",
+                source=ManualSource.INTERNET_API,
+            )
+
+    fetcher = base_dependencies.rulebook_fetcher
+    assert isinstance(fetcher, _FakeRulebookFetcher)
+    fetcher.rulebooks["Azul"] = FetchedRulebook(
+        game_title="Azul",
+        source_url="https://cdn.1j1ju.com/medias/03/14/fd-azul-rulebook.pdf",
+        pdf_bytes=b"%PDF-1.4\nDraft tiles from factories onto pattern lines.",
+    )
+    deps = OrchestratorDependencies(
+        manual_repo=base_dependencies.manual_repo,
+        history_repo=base_dependencies.history_repo,
+        rag_engine=base_dependencies.rag_engine,
+        rulebook_fetcher=fetcher,
+        ai_generator=_SummarizingAiGenerator(),
+        pdf_extractor=base_dependencies.pdf_extractor,
+    )
+    orchestrator = RuleOrchestrator(deps)
+
+    # Act
+    resolved = await orchestrator.resolve_rules("Azul")
+
+    # Assert
+    assert resolved.from_cache is False
+    assert "## Overview" in resolved.manual.summary_markdown
+    assert "Draft tiles to score rows and columns." in resolved.manual.summary_markdown
+    persisted = await base_dependencies.manual_repo.get_active_manual("azul")
+    assert persisted is not None
+    assert persisted.summary_markdown == resolved.manual.summary_markdown
+
+
+@pytest.mark.anyio
+async def test_should_backfill_empty_summary_markdown_on_cached_verified_manual(
+    base_dependencies: OrchestratorDependencies,
+) -> None:
+    # Arrange
+    class _SummarizingAiGenerator(_FakeAiRuleGenerator):
+        async def generate_grounded_rules(
+            self,
+            game_title: str,
+            chunks: Sequence[RuleChunk],
+        ) -> GeneratedRulebook:
+            return GeneratedRulebook(
+                game_title=game_title,
+                overview="Backfilled overview from indexed chunks.",
+                setup_steps=("Place board.",),
+                turn_structure=("Take action.",),
+                winning_condition="Most points wins.",
+                source=ManualSource.INTERNET_API,
+            )
+
+    existing_manual = GameManual(
+        manual_id="manual-azul-01",
+        game_id="azul",
+        game_title="Azul",
+        source=ManualSource.INTERNET_API,
+        status=ManualStatus.READY,
+        summary_markdown="",
+    )
+    await base_dependencies.manual_repo.save_manual(existing_manual)
+    await base_dependencies.rag_engine.index_chunks(
+        (
+            RuleChunk(
+                chunk_id="azul-p1-c0001",
+                game_id="azul",
+                page_number=1,
+                section_title="Setup",
+                text="Place factory displays in the center.",
+            ),
+        )
+    )
+    deps = OrchestratorDependencies(
+        manual_repo=base_dependencies.manual_repo,
+        history_repo=base_dependencies.history_repo,
+        rag_engine=base_dependencies.rag_engine,
+        rulebook_fetcher=base_dependencies.rulebook_fetcher,
+        ai_generator=_SummarizingAiGenerator(),
+    )
+    orchestrator = RuleOrchestrator(deps)
+
+    # Act
+    resolved = await orchestrator.resolve_rules("Azul")
+
+    # Assert
+    assert resolved.from_cache is True
+    assert "Backfilled overview from indexed chunks." in resolved.manual.summary_markdown
+    persisted = await base_dependencies.manual_repo.get_active_manual("azul")
+    assert persisted is not None
+    assert "Backfilled overview from indexed chunks." in persisted.summary_markdown

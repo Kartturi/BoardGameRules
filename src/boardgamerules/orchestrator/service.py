@@ -8,6 +8,7 @@ import math
 import re
 import uuid
 import weakref
+from dataclasses import replace
 
 from boardgamerules.domain.ai import QuickRecap
 from boardgamerules.domain.contracts import (
@@ -19,6 +20,7 @@ from boardgamerules.domain.contracts import (
 )
 from boardgamerules.domain.enums import ManualSource, ManualStatus
 from boardgamerules.domain.exceptions import (
+    AiGenerationError,
     DomainValidationError,
     ExternalRuleFetchError,
     ManualNotFoundError,
@@ -144,6 +146,9 @@ class RuleOrchestrator:
         if existing is None:
             return None
 
+        if existing.is_verified and not existing.summary_markdown.strip():
+            existing = await self._try_backfill_manual_summary(existing)
+
         message = (
             "Resolved game rules from cache after lock acquisition"
             if after_lock
@@ -241,10 +246,12 @@ class RuleOrchestrator:
             options=self._ingestion_options,
         )
         cover_image_data_url = render_pdf_cover_thumbnail_data_url(fetched.pdf_bytes)
+        clean_fetched_title = fetched.game_title.strip()
+        summary_markdown = await self._try_summarize_ingested_rules(clean_fetched_title, chunks)
         manual = GameManual(
             manual_id=f"manual-{game_id}-{uuid.uuid4().hex[:8]}",
             game_id=game_id,
-            game_title=fetched.game_title.strip(),
+            game_title=clean_fetched_title,
             source=ManualSource.INTERNET_API,
             edition=fetched.edition,
             status=ManualStatus.READY,
@@ -253,6 +260,7 @@ class RuleOrchestrator:
             product_code=fetched.product_code,
             content_sha256=fetched.content_sha256,
             cover_image_data_url=cover_image_data_url,
+            summary_markdown=summary_markdown,
         )
         await self._manual_repo.save_manual(manual)
         logger.info(
@@ -265,6 +273,36 @@ class RuleOrchestrator:
             },
         )
         return ResolvedRules(manual=manual, from_cache=False)
+
+    async def _try_backfill_manual_summary(self, manual: GameManual) -> GameManual:
+        chunks = await self._select_overview_chunks(game_id=manual.game_id, top_k=8)
+        if not chunks:
+            return manual
+        summary_markdown = await self._try_summarize_ingested_rules(manual.game_title, chunks)
+        if not summary_markdown:
+            return manual
+        updated = replace(manual, summary_markdown=summary_markdown)
+        await self._manual_repo.save_manual(updated)
+        return updated
+
+    async def _try_summarize_ingested_rules(
+        self,
+        game_title: str,
+        chunks: tuple[RuleChunk, ...],
+    ) -> str:
+        if not chunks:
+            return ""
+        try:
+            summarized = await self._ai_generator.generate_grounded_rules(game_title, chunks)
+            return summarized.to_markdown()
+        except NotImplementedError:
+            return ""
+        except AiGenerationError as exc:
+            logger.warning(
+                "Skipping grounded rules summary synthesis for ingested PDF",
+                extra={"error_type": type(exc).__name__, "chunk_count": len(chunks)},
+            )
+            return ""
 
     async def _resolve_via_ai_fallback(
         self,

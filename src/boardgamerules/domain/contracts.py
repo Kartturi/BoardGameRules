@@ -124,6 +124,13 @@ class AiRuleGenerator(ABC):
     @abstractmethod
     async def generate_fallback_rules(self, game_title: str) -> GeneratedRulebook: ...
 
+    async def generate_grounded_rules(
+        self,
+        game_title: str,
+        chunks: Sequence[RuleChunk],
+    ) -> GeneratedRulebook:
+        raise NotImplementedError
+
     @abstractmethod
     async def generate_quick_recap(
         self,
