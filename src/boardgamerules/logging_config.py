@@ -58,6 +58,29 @@ class LoggingSettings(BaseAppSettings):
         return normalized
 
 
+def configure_logging(
+    settings: LoggingSettings | None = None,
+    stream: TextIO | None = None,
+) -> None:
+    resolved = settings or LoggingSettings.from_env()
+    target_stream = stream or (sys.stdout if resolved.log_format == "json" else sys.stderr)
+    handler = _ManagedStreamHandler(target_stream)
+    handler.setFormatter(
+        GcpJsonLogFormatter() if resolved.log_format == "json" else ConsoleLogFormatter()
+    )
+
+    root_logger = logging.getLogger()
+    for existing in list(root_logger.handlers):
+        if getattr(existing, "_boardgamerules_managed", False):
+            root_logger.removeHandler(existing)
+    root_logger.addHandler(handler)
+    root_logger.setLevel(resolved.level)
+
+    noisy_level = logging.NOTSET if resolved.level == "DEBUG" else logging.WARNING
+    for logger_name in _NOISY_THIRD_PARTY_LOGGERS:
+        logging.getLogger(logger_name).setLevel(noisy_level)
+
+
 # CONCEPT: [Design Pattern] Strategy Pattern (Pluggable Log Formatters)
 # ConsoleLogFormatter and GcpJsonLogFormatter share Python's logging.Formatter interface,
 # so the app can switch between human-readable local output and GCP Cloud Logging JSON
@@ -92,29 +115,6 @@ class GcpJsonLogFormatter(logging.Formatter):
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
         return json.dumps(payload, default=str, ensure_ascii=False)
-
-
-def configure_logging(
-    settings: LoggingSettings | None = None,
-    stream: TextIO | None = None,
-) -> None:
-    resolved = settings or LoggingSettings.from_env()
-    target_stream = stream or (sys.stdout if resolved.log_format == "json" else sys.stderr)
-    handler = _ManagedStreamHandler(target_stream)
-    handler.setFormatter(
-        GcpJsonLogFormatter() if resolved.log_format == "json" else ConsoleLogFormatter()
-    )
-
-    root_logger = logging.getLogger()
-    for existing in list(root_logger.handlers):
-        if getattr(existing, "_boardgamerules_managed", False):
-            root_logger.removeHandler(existing)
-    root_logger.addHandler(handler)
-    root_logger.setLevel(resolved.level)
-
-    noisy_level = logging.NOTSET if resolved.level == "DEBUG" else logging.WARNING
-    for logger_name in _NOISY_THIRD_PARTY_LOGGERS:
-        logging.getLogger(logger_name).setLevel(noisy_level)
 
 
 class _ManagedStreamHandler(logging.StreamHandler[TextIO]):

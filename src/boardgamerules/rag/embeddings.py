@@ -20,8 +20,6 @@ _DEFAULT_OUTPUT_DIMENSIONALITY = 768
 _MAX_GEMINI_BATCH_SIZE = 100
 _DEFAULT_MAX_RETRIES = 4
 _DEFAULT_BASE_RETRY_SECONDS = 25.0
-_RETRY_DELAY_PATTERN = re.compile(r"retry in (\d+(?:\.\d+)?)s", re.IGNORECASE)
-_WORD_TOKEN_PATTERN = re.compile(r"[a-z0-9]+")
 logger = logging.getLogger(__name__)
 
 
@@ -99,41 +97,51 @@ class GeminiEmbeddingProvider(EmbeddingProvider):
     ) -> list[tuple[float, ...]]:
         for attempt in range(self._max_retries + 1):
             try:
-                logger.debug(
-                    "Requesting Gemini embeddings batch",
-                    extra={
-                        "model": self._model,
-                        "task_type": task_type,
-                        "batch_size": len(texts),
-                    },
-                )
-                response = await self._client.aio.models.embed_content(
-                    model=self._model,
-                    contents=texts,
-                    config={
-                        "task_type": task_type,
-                        "output_dimensionality": self._output_dimensionality,
-                    },
-                )
-                return [tuple(float(val) for val in item.values) for item in response.embeddings]
+                return await self._request_batch_embeddings(texts, task_type)
             except Exception as exc:
                 if _is_rate_limit_error(exc) and attempt < self._max_retries:
-                    wait_seconds = _parse_retry_delay_seconds(str(exc), self._base_retry_seconds)
-                    logger.warning(
-                        "Gemini embedding rate limit hit; retrying after backoff",
-                        extra={
-                            "model": self._model,
-                            "attempt": attempt + 1,
-                            "wait_seconds": wait_seconds,
-                        },
-                    )
-                    await asyncio.sleep(wait_seconds)
+                    await self._wait_for_rate_limit_backoff(exc, attempt)
                     continue
                 raise RagIngestionError(
                     f"Failed to generate embeddings with model '{self._model}': {exc}"
                 ) from exc
 
         raise RagIngestionError(f"Exhausted retries for embedding model '{self._model}'.")
+
+    async def _request_batch_embeddings(
+        self,
+        texts: list[str],
+        task_type: str,
+    ) -> list[tuple[float, ...]]:
+        logger.debug(
+            "Requesting Gemini embeddings batch",
+            extra={
+                "model": self._model,
+                "task_type": task_type,
+                "batch_size": len(texts),
+            },
+        )
+        response = await self._client.aio.models.embed_content(
+            model=self._model,
+            contents=texts,
+            config={
+                "task_type": task_type,
+                "output_dimensionality": self._output_dimensionality,
+            },
+        )
+        return [tuple(float(val) for val in item.values) for item in response.embeddings]
+
+    async def _wait_for_rate_limit_backoff(self, exc: Exception, attempt: int) -> None:
+        wait_seconds = _parse_retry_delay_seconds(str(exc), self._base_retry_seconds)
+        logger.warning(
+            "Gemini embedding rate limit hit; retrying after backoff",
+            extra={
+                "model": self._model,
+                "attempt": attempt + 1,
+                "wait_seconds": wait_seconds,
+            },
+        )
+        await asyncio.sleep(wait_seconds)
 
 
 class DeterministicEmbeddingProvider(EmbeddingProvider):
@@ -157,6 +165,10 @@ class DeterministicEmbeddingProvider(EmbeddingProvider):
             bucket_index, sign = _hash_token_to_bucket(token, self._vector_size)
             buckets[bucket_index] += sign
         return _normalize_to_unit_vector(buckets)
+
+
+_RETRY_DELAY_PATTERN = re.compile(r"retry in (\d+(?:\.\d+)?)s", re.IGNORECASE)
+_WORD_TOKEN_PATTERN = re.compile(r"[a-z0-9]+")
 
 
 def _is_rate_limit_error(exc: Exception) -> bool:

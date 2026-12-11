@@ -51,35 +51,13 @@ class GeneratedRulebook:
             "",
             "## Overview",
             self.overview,
+            *_format_numbered_section("Setup", self.setup_steps),
+            *_format_numbered_section("Turn Structure", self.turn_structure),
             "",
-            "## Setup",
+            "## Winning Condition",
+            self.winning_condition,
+            *_format_bullet_section("Key Rules", self.key_rules),
         ]
-        for index, step in enumerate(self.setup_steps, start=1):
-            lines.append(f"{index}. {step}")
-        lines.extend(
-            [
-                "",
-                "## Turn Structure",
-            ]
-        )
-        for index, item in enumerate(self.turn_structure, start=1):
-            lines.append(f"{index}. {item}")
-        lines.extend(
-            [
-                "",
-                "## Winning Condition",
-                self.winning_condition,
-            ]
-        )
-        if self.key_rules:
-            lines.extend(
-                [
-                    "",
-                    "## Key Rules",
-                ]
-            )
-            for rule in self.key_rules:
-                lines.append(f"- {rule}")
         return "\n".join(lines)
 
 
@@ -127,33 +105,10 @@ class QuickRecap:
             "",
             "## Goal",
             self.goal,
+            *_format_bullet_section("Setup Highlights", self.setup_highlights),
+            *_format_numbered_section("Turn Summary", self.turn_summary),
+            *_format_bullet_section("Key Rules to Remember", self.key_rules_to_remember),
         ]
-        if self.setup_highlights:
-            lines.extend(
-                [
-                    "",
-                    "## Setup Highlights",
-                ]
-            )
-            for item in self.setup_highlights:
-                lines.append(f"- {item}")
-        lines.extend(
-            [
-                "",
-                "## Turn Summary",
-            ]
-        )
-        for index, item in enumerate(self.turn_summary, start=1):
-            lines.append(f"{index}. {item}")
-        if self.key_rules_to_remember:
-            lines.extend(
-                [
-                    "",
-                    "## Key Rules to Remember",
-                ]
-            )
-            for item in self.key_rules_to_remember:
-                lines.append(f"- {item}")
         return "\n".join(lines)
 
 
@@ -196,3 +151,15 @@ def _validate_string_tuple(
     for item in coerced:
         require_non_blank(item, field_name)
     return coerced
+
+
+def _format_numbered_section(heading: str, items: Sequence[str]) -> list[str]:
+    if not items:
+        return []
+    return ["", f"## {heading}", *(f"{index}. {item}" for index, item in enumerate(items, start=1))]
+
+
+def _format_bullet_section(heading: str, items: Sequence[str]) -> list[str]:
+    if not items:
+        return []
+    return ["", f"## {heading}", *(f"- {item}" for item in items)]

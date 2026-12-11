@@ -126,14 +126,7 @@ class GeminiAiRuleGenerator(AiRuleGenerator):
         schema_cls: type[SchemaT],
         operation: str,
     ) -> SchemaT:
-        config = genai_types.GenerateContentConfig(
-            system_instruction=prompt.system_instruction,
-            response_mime_type="application/json",
-            response_schema=schema_cls,
-            temperature=self._settings.temperature,
-            max_output_tokens=self._settings.max_output_tokens,
-            thinking_config=_build_thinking_config(self._settings.gemini_model),
-        )
+        config = self._build_generation_config(prompt, schema_cls)
 
         for attempt in range(self._settings.max_retries + 1):
             try:
@@ -148,21 +141,7 @@ class GeminiAiRuleGenerator(AiRuleGenerator):
                 raise
             except Exception as exc:
                 if _is_rate_limit_error(exc) and attempt < self._settings.max_retries:
-                    wait_seconds = _parse_retry_delay_seconds(
-                        str(exc),
-                        self._settings.base_retry_seconds,
-                        self._settings.max_retry_wait_seconds,
-                    )
-                    logger.warning(
-                        "Gemini rate limit hit during rule generation; retrying after backoff",
-                        extra={
-                            "model": self._settings.gemini_model,
-                            "operation": operation,
-                            "attempt": attempt + 1,
-                            "wait_seconds": wait_seconds,
-                        },
-                    )
-                    await asyncio.sleep(wait_seconds)
+                    await self._wait_for_rate_limit_backoff(exc, operation, attempt)
                     continue
 
                 raise AiGenerationError(
@@ -173,6 +152,42 @@ class GeminiAiRuleGenerator(AiRuleGenerator):
             f"Exhausted retries for Gemini model '{self._settings.gemini_model}' "
             f"on operation '{operation}'."
         )
+
+    def _build_generation_config(
+        self,
+        prompt: PromptBundle,
+        schema_cls: type[BaseModel],
+    ) -> genai_types.GenerateContentConfig:
+        return genai_types.GenerateContentConfig(
+            system_instruction=prompt.system_instruction,
+            response_mime_type="application/json",
+            response_schema=schema_cls,
+            temperature=self._settings.temperature,
+            max_output_tokens=self._settings.max_output_tokens,
+            thinking_config=_build_thinking_config(self._settings.gemini_model),
+        )
+
+    async def _wait_for_rate_limit_backoff(
+        self,
+        exc: Exception,
+        operation: str,
+        attempt: int,
+    ) -> None:
+        wait_seconds = _parse_retry_delay_seconds(
+            str(exc),
+            self._settings.base_retry_seconds,
+            self._settings.max_retry_wait_seconds,
+        )
+        logger.warning(
+            "Gemini rate limit hit during rule generation; retrying after backoff",
+            extra={
+                "model": self._settings.gemini_model,
+                "operation": operation,
+                "attempt": attempt + 1,
+                "wait_seconds": wait_seconds,
+            },
+        )
+        await asyncio.sleep(wait_seconds)
 
 
 def create_gemini_ai_generator(settings: AiSettings) -> GeminiAiRuleGenerator:

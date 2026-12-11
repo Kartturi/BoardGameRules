@@ -37,15 +37,7 @@ async def validate_safe_public_url(
     port = _resolve_https_port(parsed)
     hostname = _require_public_hostname(parsed.hostname)
 
-    literal_ip = _try_parse_ip_literal(hostname)
-    if literal_ip is not None:
-        ips: tuple[IpAddress, ...] = (literal_ip,)
-    else:
-        resolver = resolve_host or _resolve_host_ips
-        ips = await resolver(hostname, port)
-    if not ips:
-        raise ExternalRuleFetchError(f"Host '{hostname}' did not resolve to any IP address.")
-
+    ips = await _resolve_target_ips(hostname, port, resolve_host)
     for ip in ips:
         _ensure_global_ip(ip, hostname)
     return cleaned
@@ -87,6 +79,22 @@ def _require_public_hostname(hostname: str | None) -> str:
     if lowered in _BLOCKED_HOSTNAMES or lowered.endswith(_BLOCKED_SUFFIXES):
         raise ExternalRuleFetchError(f"Blocked internal hostname '{hostname}'.")
     return lowered
+
+
+async def _resolve_target_ips(
+    hostname: str,
+    port: int,
+    resolve_host: HostResolver | None,
+) -> tuple[IpAddress, ...]:
+    literal_ip = _try_parse_ip_literal(hostname)
+    if literal_ip is not None:
+        return (literal_ip,)
+
+    resolver = resolve_host or _resolve_host_ips
+    ips = await resolver(hostname, port)
+    if not ips:
+        raise ExternalRuleFetchError(f"Host '{hostname}' did not resolve to any IP address.")
+    return ips
 
 
 async def _resolve_host_ips(hostname: str, port: int) -> tuple[IpAddress, ...]:

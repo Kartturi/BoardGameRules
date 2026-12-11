@@ -96,15 +96,6 @@ class AuthService:
         )
         return self._issue_session(profile, auth_mode=AuthMode.DEV_LOCAL)
 
-    def _build_dev_local_identity(self, email: str, display_name: str) -> VerifiedGoogleIdentity:
-        normalized_email = _normalize_email(email)
-        clean_display_name = _require_clean_display_name(display_name)
-        return VerifiedGoogleIdentity(
-            google_sub=f"dev-local:{normalized_email}",
-            email=normalized_email,
-            display_name=clean_display_name,
-        )
-
     async def get_authenticated_user(self, token: str) -> UserProfile:
         user_id = self._token_manager.verify_token(token)
         profile = await self._user_repo.get_user_by_id(user_id)
@@ -116,6 +107,15 @@ class AuthService:
         if self._settings.auth_mode == AuthMode.DEV_LOCAL and not self._admin_emails:
             return True
         return user.email.lower() in self._admin_emails
+
+    def _build_dev_local_identity(self, email: str, display_name: str) -> VerifiedGoogleIdentity:
+        normalized_email = _normalize_email(email)
+        clean_display_name = _require_clean_display_name(display_name)
+        return VerifiedGoogleIdentity(
+            google_sub=f"dev-local:{normalized_email}",
+            email=normalized_email,
+            display_name=clean_display_name,
+        )
 
     async def _upsert_user(
         self,

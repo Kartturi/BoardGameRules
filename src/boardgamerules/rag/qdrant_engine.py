@@ -144,24 +144,7 @@ class QdrantRagEngine(RagEngine):
         try:
             if not await self._client.collection_exists(self._collection_name):
                 return ()
-            collected: list[RuleChunk] = []
-            next_offset: Any = None
-            while True:
-                points, next_offset = await self._client.scroll(
-                    collection_name=self._collection_name,
-                    scroll_filter=_game_id_filter(game_id),
-                    limit=_SCROLL_BATCH_SIZE,
-                    offset=next_offset,
-                    with_payload=True,
-                    with_vectors=False,
-                )
-                collected.extend(
-                    _chunk_from_payload(point.payload)
-                    for point in points
-                    if point.payload is not None
-                )
-                if next_offset is None:
-                    break
+            collected = await self._scroll_all_game_chunks(game_id)
             collected.sort(key=lambda chunk: (chunk.page_number or 0, chunk.chunk_id))
             return tuple(collected)
         except Exception as exc:
@@ -183,6 +166,24 @@ class QdrantRagEngine(RagEngine):
             raise StorageOperationError(
                 f"Qdrant delete failed for game_id '{game_id}': {exc}"
             ) from exc
+
+    async def _scroll_all_game_chunks(self, game_id: str) -> list[RuleChunk]:
+        collected: list[RuleChunk] = []
+        next_offset: Any = None
+        while True:
+            points, next_offset = await self._client.scroll(
+                collection_name=self._collection_name,
+                scroll_filter=_game_id_filter(game_id),
+                limit=_SCROLL_BATCH_SIZE,
+                offset=next_offset,
+                with_payload=True,
+                with_vectors=False,
+            )
+            collected.extend(
+                _chunk_from_payload(point.payload) for point in points if point.payload is not None
+            )
+            if next_offset is None:
+                return collected
 
     async def _create_collection(self) -> None:
         logger.info(

@@ -70,50 +70,20 @@ class RuleOrchestrator:
         clean_title = game_title.strip()
         game_id = normalize_game_id(clean_title)
 
-        existing = await self._manual_repo.get_active_manual(game_id)
-        if existing is not None:
-            logger.info(
-                "Resolved game rules from cache",
-                extra={"game_id": game_id, "source": existing.source.value, "from_cache": True},
-            )
-            return ResolvedRules(manual=existing, from_cache=True)
+        cached = await self._get_cached_rules(game_id)
+        if cached is not None:
+            return cached
 
         async with self._get_resolution_lock(game_id):
-            existing_locked = await self._manual_repo.get_active_manual(game_id)
-            if existing_locked is not None:
-                logger.info(
-                    "Resolved game rules from cache after lock acquisition",
-                    extra={
-                        "game_id": game_id,
-                        "source": existing_locked.source.value,
-                        "from_cache": True,
-                    },
-                )
-                return ResolvedRules(manual=existing_locked, from_cache=True)
-
+            cached_after_lock = await self._get_cached_rules(game_id, after_lock=True)
+            if cached_after_lock is not None:
+                return cached_after_lock
             return await self._fetch_or_fallback_rules(game_id=game_id, game_title=clean_title)
 
     async def generate_quick_recap(self, game_title: str, top_k: int = 8) -> QuickRecap:
         _validate_top_k(top_k)
         resolved = await self.resolve_rules(game_title)
-
-        if resolved.manual.is_verified:
-            chunks = await self._select_overview_chunks(
-                game_id=resolved.manual.game_id,
-                top_k=top_k,
-            )
-            if not chunks:
-                logger.warning(
-                    "Verified manual has no indexed chunks in Qdrant; "
-                    "generating ungrounded quick recap",
-                    extra={
-                        "game_id": resolved.manual.game_id,
-                        "source": resolved.manual.source.value,
-                    },
-                )
-        else:
-            chunks = ()
-
+        chunks = await self._load_recap_chunks(resolved.manual, top_k)
         return await self._ai_generator.generate_quick_recap(
             game_title=resolved.manual.game_title,
             chunks=chunks,
@@ -130,27 +100,11 @@ class RuleOrchestrator:
         resolved = await self.resolve_rules(game_title)
 
         if resolved.manual.is_verified:
-            try:
-                return await answer_rulebook_question(
-                    rag_engine=self._rag_engine,
-                    ai_generator=self._ai_generator,
-                    query=RulebookQuestion(
-                        game_id=resolved.manual.game_id,
-                        game_title=resolved.manual.game_title,
-                        question=question,
-                        top_k=top_k,
-                        source=resolved.manual.source,
-                    ),
-                )
-            except ManualNotFoundError:
-                logger.warning(
-                    "Verified manual has no indexed chunks in Qdrant; "
-                    "falling back to ungrounded AI answer",
-                    extra={
-                        "game_id": resolved.manual.game_id,
-                        "question_length": len(question),
-                    },
-                )
+            grounded_answer = await self._try_answer_grounded_question(
+                resolved.manual, question, top_k
+            )
+            if grounded_answer is not None:
+                return grounded_answer
 
         return await self._answer_ungrounded_question(resolved.manual, question)
 
@@ -179,6 +133,70 @@ class RuleOrchestrator:
     async def list_user_history(self, user_id: str) -> tuple[SavedUserEntry, ...]:
         require_non_blank(user_id, "user_id")
         return await self._history_repo.list_user_history(user_id.strip())
+
+    async def _get_cached_rules(
+        self,
+        game_id: str,
+        *,
+        after_lock: bool = False,
+    ) -> ResolvedRules | None:
+        existing = await self._manual_repo.get_active_manual(game_id)
+        if existing is None:
+            return None
+
+        message = (
+            "Resolved game rules from cache after lock acquisition"
+            if after_lock
+            else "Resolved game rules from cache"
+        )
+        logger.info(
+            message,
+            extra={"game_id": game_id, "source": existing.source.value, "from_cache": True},
+        )
+        return ResolvedRules(manual=existing, from_cache=True)
+
+    async def _load_recap_chunks(
+        self,
+        manual: GameManual,
+        top_k: int,
+    ) -> tuple[RuleChunk, ...]:
+        if not manual.is_verified:
+            return ()
+
+        chunks = await self._select_overview_chunks(game_id=manual.game_id, top_k=top_k)
+        if not chunks:
+            logger.warning(
+                "Verified manual has no indexed chunks in Qdrant; "
+                "generating ungrounded quick recap",
+                extra={"game_id": manual.game_id, "source": manual.source.value},
+            )
+        return chunks
+
+    async def _try_answer_grounded_question(
+        self,
+        manual: GameManual,
+        question: str,
+        top_k: int,
+    ) -> RuleAnswer | None:
+        try:
+            return await answer_rulebook_question(
+                rag_engine=self._rag_engine,
+                ai_generator=self._ai_generator,
+                query=RulebookQuestion(
+                    game_id=manual.game_id,
+                    game_title=manual.game_title,
+                    question=question,
+                    top_k=top_k,
+                    source=manual.source,
+                ),
+            )
+        except ManualNotFoundError:
+            logger.warning(
+                "Verified manual has no indexed chunks in Qdrant; "
+                "falling back to ungrounded AI answer",
+                extra={"game_id": manual.game_id, "question_length": len(question)},
+            )
+            return None
 
     def _get_resolution_lock(self, game_id: str) -> asyncio.Lock:
         lock = self._resolution_locks.get(game_id)
@@ -314,6 +332,13 @@ class RuleOrchestrator:
         if total_chars <= _OVERVIEW_FULL_CONTEXT_CHARS:
             return _sort_chunks_by_page_order(all_chunks)
 
+        return await self._search_overview_chunks_multi_query(game_id, top_k)
+
+    async def _search_overview_chunks_multi_query(
+        self,
+        game_id: str,
+        top_k: int,
+    ) -> tuple[RuleChunk, ...]:
         per_query_k = max(3, math.ceil(top_k / 2))
         query_results = await asyncio.gather(
             *(

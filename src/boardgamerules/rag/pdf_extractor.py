@@ -20,36 +20,6 @@ _MAX_THUMBNAIL_BYTES = 140_000
 logger = logging.getLogger(__name__)
 
 
-def render_pdf_cover_thumbnail_data_url(
-    pdf_bytes: bytes,
-    *,
-    max_width: int = _DEFAULT_THUMBNAIL_MAX_WIDTH,
-    jpeg_quality: int = _DEFAULT_THUMBNAIL_JPEG_QUALITY,
-) -> str | None:
-    if not pdf_bytes or len(pdf_bytes) > _DEFAULT_MAX_PDF_BYTES or max_width < 1:
-        return None
-    try:
-        with pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc:
-            if doc.page_count < 1:
-                return None
-            page = doc[0]
-            page_width = float(page.rect.width)
-            scale = min(1.0, max_width / page_width) if page_width > 0 else 1.0
-            pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
-            jpeg_bytes = pixmap.tobytes("jpeg", jpg_quality=jpeg_quality)
-    except Exception as exc:
-        logger.debug(
-            "Skipping PDF cover thumbnail rendering",
-            extra={"error_type": type(exc).__name__},
-        )
-        return None
-
-    if not jpeg_bytes or len(jpeg_bytes) > _MAX_THUMBNAIL_BYTES:
-        return None
-    encoded = base64.b64encode(jpeg_bytes).decode("ascii")
-    return f"data:image/jpeg;base64,{encoded}"
-
-
 # CONCEPT: [AI Engineering] Page-Preserving PDF Extraction for Grounded Citations
 # Extracting text page-by-page with 1-based page numbers ensures every downstream vector
 # chunk retains its exact source page number for verifiable user citations.
@@ -112,6 +82,44 @@ class PyMuPdfTextExtractor(PdfTextExtractor):
                 f"PDF page count ({page_count}) exceeds maximum allowed "
                 f"page count ({self._max_pages})."
             )
+
+
+def render_pdf_cover_thumbnail_data_url(
+    pdf_bytes: bytes,
+    *,
+    max_width: int = _DEFAULT_THUMBNAIL_MAX_WIDTH,
+    jpeg_quality: int = _DEFAULT_THUMBNAIL_JPEG_QUALITY,
+) -> str | None:
+    if not pdf_bytes or len(pdf_bytes) > _DEFAULT_MAX_PDF_BYTES or max_width < 1:
+        return None
+
+    jpeg_bytes = _render_first_page_jpeg(pdf_bytes, max_width, jpeg_quality)
+    if not jpeg_bytes or len(jpeg_bytes) > _MAX_THUMBNAIL_BYTES:
+        return None
+    encoded = base64.b64encode(jpeg_bytes).decode("ascii")
+    return f"data:image/jpeg;base64,{encoded}"
+
+
+def _render_first_page_jpeg(
+    pdf_bytes: bytes,
+    max_width: int,
+    jpeg_quality: int,
+) -> bytes | None:
+    try:
+        with pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc:
+            if doc.page_count < 1:
+                return None
+            page = doc[0]
+            page_width = float(page.rect.width)
+            scale = min(1.0, max_width / page_width) if page_width > 0 else 1.0
+            pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+            return pixmap.tobytes("jpeg", jpg_quality=jpeg_quality)
+    except Exception as exc:
+        logger.debug(
+            "Skipping PDF cover thumbnail rendering",
+            extra={"error_type": type(exc).__name__},
+        )
+        return None
 
 
 def _open_pdf_stream(pdf_bytes: bytes) -> pymupdf.Document:

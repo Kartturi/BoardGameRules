@@ -11,10 +11,6 @@ from boardgamerules.domain.rag import RuleChunk
 from boardgamerules.domain.validators import require_canonical_game_id
 from boardgamerules.rag.pdf_extractor import PdfPageText
 
-_PARAGRAPH_SPLIT_PATTERN = re.compile(r"\n\s*\n+")
-_NUMBERED_HEADING_PATTERN = re.compile(r"^(?:\d+(?:\.\d+)*|[IVX]+)\.\s+[A-Z][^\n]{1,65}$")
-_ALL_CAPS_HEADING_PATTERN = re.compile(r"^[A-Z][A-Z0-9\s,&:'/-]{2,60}$")
-
 
 @dataclass(frozen=True)
 class ChunkingConfig:
@@ -136,6 +132,11 @@ class _RulebookChunkBuilder:
                 text=text,
             )
         )
+
+
+_PARAGRAPH_SPLIT_PATTERN = re.compile(r"\n\s*\n+")
+_NUMBERED_HEADING_PATTERN = re.compile(r"^(?:\d+(?:\.\d+)*|[IVX]+)\.\s+[A-Z][^\n]{1,65}$")
+_ALL_CAPS_HEADING_PATTERN = re.compile(r"^[A-Z][A-Z0-9\s,&:'/-]{2,60}$")
 
 
 def _extract_leading_heading(paragraph: str) -> tuple[str | None, str]:
