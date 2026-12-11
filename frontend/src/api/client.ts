@@ -25,7 +25,7 @@ export interface ApiClientConfig {
 }
 
 export interface PublicRequestOptions {
-  readonly method?: "GET" | "POST";
+  readonly method?: "GET" | "POST" | "DELETE";
   readonly body?: unknown;
   readonly signal?: AbortSignal;
 }
@@ -184,6 +184,9 @@ function encodeRequestBody(body: unknown, headers: Headers): BodyInit | undefine
 }
 
 async function parseJsonResponse<T>(response: Response): Promise<T> {
+  if (response.status === 204 || response.status === 205) {
+    return undefined as T;
+  }
   try {
     return (await response.json()) as T;
   } catch {

@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import type { SavedUserEntryResponse, SaveUserEntryBody } from "../../api/types";
@@ -14,12 +14,33 @@ import { formatEntryTypeLabel, formatHistoryTimestamp } from "./historyHelpers";
 export interface HistoryEntryCardProps {
   readonly entry: SavedUserEntryResponse;
   readonly onSaveEntry?: (body: SaveUserEntryBody) => Promise<SavedUserEntryResponse>;
+  readonly onDeleteEntry?: (entryId: string) => Promise<void>;
 }
 
-export function HistoryEntryCard({ entry, onSaveEntry }: HistoryEntryCardProps) {
+export function HistoryEntryCard({ entry, onSaveEntry, onDeleteEntry }: HistoryEntryCardProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [isQaOpen, setIsQaOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const isDeletingRef = useRef(false);
   const workspaceQaHref = `/games/${encodeURIComponent(entry.game_id)}?tab=qa`;
+
+  const handleDelete = useCallback(async () => {
+    if (!onDeleteEntry || isDeletingRef.current) {
+      return;
+    }
+    isDeletingRef.current = true;
+    setIsDeleting(true);
+    setDeleteError(null);
+    try {
+      await onDeleteEntry(entry.entry_id);
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Failed to delete entry.");
+    } finally {
+      isDeletingRef.current = false;
+      setIsDeleting(false);
+    }
+  }, [entry.entry_id, onDeleteEntry]);
 
   return (
     <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
@@ -66,8 +87,26 @@ export function HistoryEntryCard({ entry, onSaveEntry }: HistoryEntryCardProps) 
           >
             {isExpanded ? "Collapse" : "View Content"}
           </button>
+
+          {onDeleteEntry ? (
+            <button
+              type="button"
+              disabled={isDeleting}
+              aria-label={`Delete ${entry.game_title} ${entry.prompt_or_heading}`}
+              onClick={() => void handleDelete()}
+              className="shrink-0 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 focus:outline-none focus:ring-2 focus:ring-rose-500 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isDeleting ? "Deleting..." : "Delete"}
+            </button>
+          ) : null}
         </div>
       </div>
+
+      {deleteError ? (
+        <p role="alert" className="mt-2 text-xs font-medium text-rose-700">
+          {deleteError}
+        </p>
+      ) : null}
 
       {isExpanded ? (
         <div className="mt-4 border-t border-slate-100 pt-4">

@@ -145,6 +145,13 @@ class InMemoryUserHistoryRepository(UserHistoryRepository):
         user_entries.sort(key=lambda e: (e.created_at, e.entry_id), reverse=True)
         return tuple(user_entries)
 
+    async def delete_history_entry(self, user_id: str, entry_id: str) -> bool:
+        entry = self._entries.get(entry_id)
+        if entry is None or entry.user_id != user_id:
+            return False
+        del self._entries[entry_id]
+        return True
+
 
 class InMemoryNoSqlRepository(
     InMemoryUserRepository,

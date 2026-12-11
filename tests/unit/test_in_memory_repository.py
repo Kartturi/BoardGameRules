@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from boardgamerules.db import InMemoryNoSqlRepository
+from boardgamerules.db import InMemoryNoSqlRepository, InMemoryUserHistoryRepository
 from boardgamerules.domain import (
     GameManual,
     ManualSource,
@@ -205,3 +205,36 @@ def test_should_list_user_history_ordered_from_newest_to_oldest() -> None:
     history = asyncio.run(_run())
 
     assert history == (second, first)
+
+
+def test_should_delete_only_matching_user_history_entry() -> None:
+    repo = InMemoryUserHistoryRepository()
+    alice_entry = SavedUserEntry(
+        entry_id="e-alice",
+        user_id="alice",
+        game_id="catan",
+        game_title="Catan",
+        entry_type=SavedEntryType.QUICK_RECAP,
+        prompt_or_heading="Quick Recap",
+        content_markdown="Recap",
+        source=ManualSource.MANUAL_PDF,
+    )
+
+    async def _run() -> tuple[
+        bool, bool, bool, tuple[SavedUserEntry, ...], tuple[SavedUserEntry, ...]
+    ]:
+        await repo.save_history_entry(alice_entry)
+        bob_attempt = await repo.delete_history_entry("bob", "e-alice")
+        missing_attempt = await repo.delete_history_entry("alice", "missing-id")
+        after_blocked = await repo.list_user_history("alice")
+        alice_attempt = await repo.delete_history_entry("alice", "e-alice")
+        after_delete = await repo.list_user_history("alice")
+        return bob_attempt, missing_attempt, alice_attempt, after_blocked, after_delete
+
+    bob_attempt, missing_attempt, alice_attempt, after_blocked, after_delete = asyncio.run(_run())
+
+    assert bob_attempt is False
+    assert missing_attempt is False
+    assert alice_attempt is True
+    assert after_blocked == (alice_entry,)
+    assert after_delete == ()

@@ -21,6 +21,12 @@ class ManualNotFoundError(BoardGameRulesError):
         super().__init__(f"No indexed manual found for game_id '{game_id}'.")
 
 
+class HistoryEntryNotFoundError(BoardGameRulesError):
+    def __init__(self, entry_id: str) -> None:
+        self.entry_id = entry_id
+        super().__init__(f"No saved history entry found for entry_id '{entry_id}'.")
+
+
 class RulebookNotFoundError(BoardGameRulesError):
     def __init__(self, game_title: str) -> None:
         self.game_title = game_title

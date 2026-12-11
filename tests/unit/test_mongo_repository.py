@@ -67,6 +67,16 @@ class _FakeAsyncCollection:
         if doc_id in self.docs or upsert:
             self.docs[doc_id] = dict(replacement)
 
+    async def delete_one(self, filter_doc: dict[str, Any]) -> Any:
+        self._check_fail()
+        deleted_count = 0
+        for doc_id, doc in list(self.docs.items()):
+            if all(doc.get(key) == value for key, value in filter_doc.items()):
+                del self.docs[doc_id]
+                deleted_count = 1
+                break
+        return type("_DeleteResult", (), {"deleted_count": deleted_count})()
+
     async def update_many(
         self,
         filter_doc: dict[str, Any],
@@ -216,3 +226,36 @@ def test_should_reject_nosql_operator_injection_payloads_in_mongo_queries() -> N
 
     with pytest.raises(DomainValidationError, match="bgg_id"):
         asyncio.run(repo.get_manual_by_bgg_id({"$gt": 0}))  # type: ignore[arg-type]
+
+    with pytest.raises(DomainValidationError, match="entry_id"):
+        asyncio.run(repo.delete_history_entry("u-1", {"$ne": None}))  # type: ignore[arg-type]
+
+
+def test_should_delete_mongo_history_entry_only_for_owning_user(
+    sample_user: UserProfile,
+) -> None:
+    fake_db = _FakeAsyncDatabase()
+    repo = MongoNoSqlRepository(fake_db)  # type: ignore[arg-type]
+    entry = SavedUserEntry(
+        entry_id="hist-del-1",
+        user_id=sample_user.user_id,
+        game_id="catan",
+        game_title="Catan",
+        entry_type=SavedEntryType.QUICK_RECAP,
+        prompt_or_heading="Quick Recap",
+        content_markdown="Summary",
+        source=ManualSource.MANUAL_PDF,
+    )
+
+    async def _run() -> tuple[bool, bool, tuple[SavedUserEntry, ...]]:
+        await repo.save_history_entry(entry)
+        other_user_deleted = await repo.delete_history_entry("other-user", "hist-del-1")
+        owner_deleted = await repo.delete_history_entry(sample_user.user_id, "hist-del-1")
+        remaining = await repo.list_user_history(sample_user.user_id)
+        return other_user_deleted, owner_deleted, remaining
+
+    other_user_deleted, owner_deleted, remaining = asyncio.run(_run())
+
+    assert other_user_deleted is False
+    assert owner_deleted is True
+    assert remaining == ()

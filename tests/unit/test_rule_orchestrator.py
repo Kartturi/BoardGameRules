@@ -18,6 +18,7 @@ from boardgamerules.domain.enums import ManualSource, ManualStatus, SavedEntryTy
 from boardgamerules.domain.exceptions import (
     DomainValidationError,
     ExternalRuleFetchError,
+    HistoryEntryNotFoundError,
     RagIngestionError,
     RulebookNotFoundError,
     StorageOperationError,
@@ -839,3 +840,34 @@ async def test_should_backfill_empty_summary_markdown_on_cached_verified_manual(
     persisted = await base_dependencies.manual_repo.get_active_manual("azul")
     assert persisted is not None
     assert "Backfilled overview from indexed chunks." in persisted.summary_markdown
+
+
+@pytest.mark.anyio
+async def test_should_delete_user_history_entry_and_raise_when_missing_or_owned_by_other_user(
+    base_dependencies: OrchestratorDependencies,
+) -> None:
+    # Arrange
+    orchestrator = RuleOrchestrator(base_dependencies)
+    saved = await orchestrator.save_user_entry(
+        SaveUserEntryRequest(
+            user_id="user-alice",
+            game_title="Catan",
+            entry_type=SavedEntryType.QA_ANSWER,
+            prompt_or_heading="How does trading work?",
+            content_markdown="Trade 4:1 with the bank.",
+            source=ManualSource.MANUAL_PDF,
+        )
+    )
+
+    # Act & Assert - other user cannot delete, blank inputs fail fast, owner succeeds
+    with pytest.raises(HistoryEntryNotFoundError, match=saved.entry_id):
+        await orchestrator.delete_user_entry("user-bob", saved.entry_id)
+
+    with pytest.raises(DomainValidationError, match="entry_id"):
+        await orchestrator.delete_user_entry("user-alice", "   ")
+
+    await orchestrator.delete_user_entry("user-alice", f"  {saved.entry_id}  ")
+
+    assert await orchestrator.list_user_history("user-alice") == ()
+    with pytest.raises(HistoryEntryNotFoundError, match=saved.entry_id):
+        await orchestrator.delete_user_entry("user-alice", saved.entry_id)

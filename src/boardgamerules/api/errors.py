@@ -15,6 +15,7 @@ from boardgamerules.domain.exceptions import (
     AuthProviderUnavailableError,
     DomainValidationError,
     ExternalRuleFetchError,
+    HistoryEntryNotFoundError,
     ManualNotFoundError,
     RagIngestionError,
     RulebookNotFoundError,
@@ -33,6 +34,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(DomainValidationError, _handle_validation_error)
     app.add_exception_handler(AuthenticationError, _handle_authentication_error)
     app.add_exception_handler(AuthorizationError, _handle_authorization_error)
+    app.add_exception_handler(HistoryEntryNotFoundError, _handle_not_found_error)
     app.add_exception_handler(ManualNotFoundError, _handle_not_found_error)
     app.add_exception_handler(RulebookNotFoundError, _handle_not_found_error)
     app.add_exception_handler(UnknownGameError, _handle_not_found_error)
@@ -62,7 +64,8 @@ async def _handle_authorization_error(_: Request, exc: AuthorizationError) -> JS
 
 
 async def _handle_not_found_error(
-    _: Request, exc: ManualNotFoundError | RulebookNotFoundError | UnknownGameError
+    _: Request,
+    exc: HistoryEntryNotFoundError | ManualNotFoundError | RulebookNotFoundError | UnknownGameError,
 ) -> JSONResponse:
     return JSONResponse(status_code=404, content={"detail": str(exc)})
 

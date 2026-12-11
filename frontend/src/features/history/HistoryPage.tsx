@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { formatErrorMessage, isAbortError } from "../../api/client";
-import { listHistory, saveHistoryEntry } from "../../api/historyApi";
+import { deleteHistoryEntry, listHistory, saveHistoryEntry } from "../../api/historyApi";
 import type { SavedUserEntryResponse, SaveUserEntryBody } from "../../api/types";
 import { useAuth } from "../../auth/authState";
 import { ErrorBanner } from "../../components/ErrorBanner";
@@ -62,6 +62,14 @@ export function HistoryPage() {
     [apiClient],
   );
 
+  const handleDeleteEntry = useCallback(
+    async (entryId: string): Promise<void> => {
+      await deleteHistoryEntry(apiClient, entryId);
+      setEntries((previous) => previous.filter((existing) => existing.entry_id !== entryId));
+    },
+    [apiClient],
+  );
+
   const counts = useMemo(() => countEntriesByType(entries), [entries]);
   const filteredEntries = useMemo(
     () => filterHistoryEntries(entries, typeFilter, searchQuery),
@@ -89,6 +97,7 @@ export function HistoryPage() {
         onSearchChange={setSearchQuery}
         onRetry={retryLoad}
         onSaveEntry={handleSaveEntry}
+        onDeleteEntry={handleDeleteEntry}
       />
     </div>
   );
@@ -106,6 +115,7 @@ interface HistoryBodyProps {
   readonly onSearchChange: (nextQuery: string) => void;
   readonly onRetry: () => void;
   readonly onSaveEntry: (body: SaveUserEntryBody) => Promise<SavedUserEntryResponse>;
+  readonly onDeleteEntry: (entryId: string) => Promise<void>;
 }
 
 function HistoryBody({
@@ -120,6 +130,7 @@ function HistoryBody({
   onSearchChange,
   onRetry,
   onSaveEntry,
+  onDeleteEntry,
 }: HistoryBodyProps) {
   if (isLoading) {
     return <LoadingSpinner label="Loading saved history..." />;
@@ -204,7 +215,12 @@ function HistoryBody({
       ) : (
         <div className="space-y-3">
           {filteredEntries.map((entry) => (
-            <HistoryEntryCard key={entry.entry_id} entry={entry} onSaveEntry={onSaveEntry} />
+            <HistoryEntryCard
+              key={entry.entry_id}
+              entry={entry}
+              onSaveEntry={onSaveEntry}
+              onDeleteEntry={onDeleteEntry}
+            />
           ))}
         </div>
       )}

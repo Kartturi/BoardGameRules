@@ -78,6 +78,9 @@ class UserHistoryRepository(ABC):
     @abstractmethod
     async def list_user_history(self, user_id: str) -> tuple[SavedUserEntry, ...]: ...
 
+    @abstractmethod
+    async def delete_history_entry(self, user_id: str, entry_id: str) -> bool: ...
+
 
 # CONCEPT: [Design Pattern] Composite Interface Facade
 # Combining the 4 segregated repository interfaces into a single composite NoSqlRepository

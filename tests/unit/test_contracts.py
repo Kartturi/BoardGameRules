@@ -83,6 +83,13 @@ class _InMemoryNoSqlStub(NoSqlRepository):
     async def list_user_history(self, user_id: str) -> tuple[SavedUserEntry, ...]:
         return tuple(e for e in self.history if e.user_id == user_id)
 
+    async def delete_history_entry(self, user_id: str, entry_id: str) -> bool:
+        for index, entry in enumerate(self.history):
+            if entry.user_id == user_id and entry.entry_id == entry_id:
+                del self.history[index]
+                return True
+        return False
+
 
 class _StubRagEngine(RagEngine):
     async def index_chunks(self, chunks: Sequence[RuleChunk]) -> None:

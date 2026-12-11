@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { ApiClient } from "./client";
-import { listHistory, saveHistoryEntry } from "./historyApi";
+import { deleteHistoryEntry, listHistory, saveHistoryEntry } from "./historyApi";
 import type { SaveUserEntryBody } from "./types";
 
 describe("historyApi", () => {
@@ -46,6 +46,22 @@ describe("historyApi", () => {
     expect(init?.method).toBe("POST");
     expect(headers.get("Content-Type")).toBe("application/json");
     expect(init?.body).toBe(JSON.stringify(payload));
+  });
+
+  it("should_delete_history_entry_via_delete_endpoint_with_204_no_content", async () => {
+    const mockFetch = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }));
+    const client = new ApiClient({
+      baseUrl: "https://api.example.com",
+      getToken: () => "active-jwt",
+      fetchImpl: mockFetch,
+    });
+
+    await expect(deleteHistoryEntry(client, "entry/1")).resolves.toBeUndefined();
+
+    const { url, init, headers } = getFirstFetchCall(mockFetch);
+    expect(url).toBe("https://api.example.com/api/v1/history/entry%2F1");
+    expect(init?.method).toBe("DELETE");
+    expect(headers.get("Authorization")).toBe("Bearer active-jwt");
   });
 });
 

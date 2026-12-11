@@ -23,6 +23,7 @@ from boardgamerules.domain.exceptions import (
     AiGenerationError,
     DomainValidationError,
     ExternalRuleFetchError,
+    HistoryEntryNotFoundError,
     ManualNotFoundError,
     RagIngestionError,
     RulebookNotFoundError,
@@ -135,6 +136,15 @@ class RuleOrchestrator:
     async def list_user_history(self, user_id: str) -> tuple[SavedUserEntry, ...]:
         require_non_blank(user_id, "user_id")
         return await self._history_repo.list_user_history(user_id.strip())
+
+    async def delete_user_entry(self, user_id: str, entry_id: str) -> None:
+        require_non_blank(user_id, "user_id")
+        require_non_blank(entry_id, "entry_id")
+        clean_entry_id = entry_id.strip()
+        deleted = await self._history_repo.delete_history_entry(user_id.strip(), clean_entry_id)
+        if not deleted:
+            raise HistoryEntryNotFoundError(clean_entry_id)
+        logger.info("Deleted user history entry", extra={"entry_id": clean_entry_id})
 
     async def _get_cached_rules(
         self,

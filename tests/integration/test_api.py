@@ -480,6 +480,45 @@ async def test_should_save_and_list_user_history_with_strict_cross_user_isolatio
 
 
 @pytest.mark.anyio
+async def test_should_delete_only_own_history_entry_and_return_404_for_other_user_or_missing(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    async with _open_test_api(tmp_path) as (client, _, _):
+        alice_headers = await _dev_login_headers(
+            client, email="alice@localhost.local", display_name="Alice"
+        )
+        bob_headers = await _dev_login_headers(
+            client, email="bob@localhost.local", display_name="Bob"
+        )
+        saved = await client.post(
+            "/api/v1/history",
+            headers=alice_headers,
+            json={
+                "game_title": "Catan",
+                "entry_type": SavedEntryType.QUICK_RECAP.value,
+                "prompt_or_heading": "Quick Recap",
+                "content_markdown": "# Catan Recap",
+                "source": ManualSource.MANUAL_PDF.value,
+            },
+        )
+        entry_id = saved.json()["entry_id"]
+
+        # Act
+        bob_delete = await client.delete(f"/api/v1/history/{entry_id}", headers=bob_headers)
+        alice_delete = await client.delete(f"/api/v1/history/{entry_id}", headers=alice_headers)
+        second_delete = await client.delete(f"/api/v1/history/{entry_id}", headers=alice_headers)
+        alice_history = await client.get("/api/v1/history", headers=alice_headers)
+
+    # Assert
+    assert bob_delete.status_code == 404
+    assert alice_delete.status_code == 204
+    assert alice_delete.content == b""
+    assert second_delete.status_code == 404
+    assert alice_history.json()["entries"] == []
+
+
+@pytest.mark.anyio
 async def test_should_queue_admin_pdf_upload_and_list_pending_queue(tmp_path: Path) -> None:
     # Arrange
     pdf_bytes = _create_sample_pdf_bytes("Rulebook page 1")

@@ -170,6 +170,80 @@ describe("HistoryPage", () => {
       expect(screen.getAllByText("How does trading work?").length).toBeGreaterThanOrEqual(2);
     });
   });
+
+  it("should_quick_delete_history_entry_and_preserve_entries_on_delete_error", async () => {
+    const user = userEvent.setup();
+    let shouldFailDelete = true;
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/auth/config")) {
+        return createJsonResponse({ auth_mode: "dev_local", google_client_id: null });
+      }
+      if (url.endsWith("/api/v1/auth/me")) {
+        return createJsonResponse({
+          user_id: "u-1",
+          email: "player@example.com",
+          display_name: "Player",
+          is_admin: false,
+          created_at: "2026-01-01T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/history") && (!init?.method || init.method === "GET")) {
+        return createJsonResponse({
+          entries: [
+            {
+              entry_id: "e-del-1",
+              game_id: "catan",
+              game_title: "Catan",
+              entry_type: "qa_answer",
+              prompt_or_heading: "How does trading work?",
+              content_markdown: "Trade 4:1.",
+              source: "manual_pdf",
+              created_at: "2026-01-01T10:00:00Z",
+            },
+            {
+              entry_id: "e-keep-2",
+              game_id: "azul",
+              game_title: "Azul",
+              entry_type: "quick_recap",
+              prompt_or_heading: "Quick Recap",
+              content_markdown: "Draft tiles.",
+              source: "manual_pdf",
+              created_at: "2026-01-01T09:00:00Z",
+            },
+          ],
+        });
+      }
+      if (url.endsWith("/api/v1/history/e-del-1") && init?.method === "DELETE") {
+        if (shouldFailDelete) {
+          shouldFailDelete = false;
+          return createJsonResponse({ detail: "Temporary delete error" }, 503);
+        }
+        return new Response(null, { status: 204 });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    renderHistoryPage(fetchMock);
+
+    const deleteButton = await screen.findByRole("button", {
+      name: "Delete Catan How does trading work?",
+    });
+    await user.click(deleteButton);
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("Temporary delete error");
+    });
+    expect(screen.getByText("How does trading work?")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Quick Recap" })).toBeInTheDocument();
+
+    await user.click(deleteButton);
+
+    await waitFor(() => {
+      expect(screen.queryByText("How does trading work?")).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole("heading", { name: "Quick Recap" })).toBeInTheDocument();
+  });
 });
 
 function renderHistoryPage(fetchImpl: typeof fetch) {

@@ -20,3 +20,9 @@ export function saveHistoryEntry(
     body,
   });
 }
+
+export function deleteHistoryEntry(client: ApiClient, entryId: string): Promise<void> {
+  return client.request<void>(`/api/v1/history/${encodeURIComponent(entryId)}`, {
+    method: "DELETE",
+  });
+}

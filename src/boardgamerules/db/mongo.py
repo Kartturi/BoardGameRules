@@ -127,6 +127,9 @@ class MongoNoSqlRepository(NoSqlRepository):
     async def list_user_history(self, user_id: str) -> tuple[SavedUserEntry, ...]:
         return await self._history.list_user_history(user_id)
 
+    async def delete_history_entry(self, user_id: str, entry_id: str) -> bool:
+        return await self._history.delete_history_entry(user_id, entry_id)
+
 
 class MongoUserRepository(UserRepository):
     def __init__(self, collection: AsyncCollection[dict[str, Any]]) -> None:
@@ -310,6 +313,15 @@ class MongoUserHistoryRepository(UserHistoryRepository):
             )
             docs = await cursor.to_list(length=None)
         return tuple(history_entry_from_document(doc) for doc in docs)
+
+    async def delete_history_entry(self, user_id: str, entry_id: str) -> bool:
+        safe_user_id = _require_non_empty_string(user_id, "user_id")
+        safe_entry_id = _require_non_empty_string(entry_id, "entry_id")
+        async with _translate_mongo_errors("delete_history_entry"):
+            result = await self._collection.delete_one(
+                {"_id": safe_entry_id, "user_id": safe_user_id}
+            )
+        return result.deleted_count > 0
 
 
 # CONCEPT: [System Design] NoSQL Operator Injection Prevention
