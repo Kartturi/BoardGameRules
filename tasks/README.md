@@ -25,6 +25,7 @@ Each task is defined in a concise markdown file with an **Objective** and **Requ
 20. **[Task 15: Backend Composed Method & Stepdown Pattern Audit](done/task_015_backend_composed_method_audit.md)**
 21. **[Task 11: Docker & Docker Compose Containerization](done/task_011_docker_containerization.md)**
 22. **[Task 16: 1jour-1jeu.com Primary Rulebook Search Provider](done/task_016_onejour_rulebook_fetcher.md)**
+23. **[Task 17: Grounded PDF Rules Summary Synthesis & Transient 503 Retry](done/task_017_grounded_pdf_rules_summary.md)**
 
 ## Task Backlog
 12. **[Task 13: GCP Cloud Run CD Deployment Pipeline](task_013_gcp_cd_deployment_pipeline.md)**
