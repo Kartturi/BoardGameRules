@@ -1,3 +1,7 @@
+
+
+https://github.com/user-attachments/assets/699b5911-a5e7-4e8a-b80b-1b0d8c628c1e
+
 # BoardGameRules
 
 BoardGameRules is an AI-powered assistant for board game rules. Instead of flipping through long PDF rulebooks at the table, you can look up any game to read a clean rules summary, get a 60-second Quick Recap, ask specific rule questions with exact page references, and save useful answers to your personal history.
@@ -13,8 +17,6 @@ If the game is not in the library yet, the app moves to **online rulebook discov
 Finally, if no official PDF can be found online, the app falls back to **AI generation** (Tier 3). Gemini creates a rules overview from its general knowledge and clearly labels it as **Unverified** so you always know whether an answer comes from an official rulebook or from AI memory.
 
 ## Demo
-
-<!-- Drag and drop BoardGameRules_demo_final.mp4 here in GitHub's web editor to embed the inline video player -->
 
 The two-minute demo video walks through all three tiers in action. It starts with a search for *Azul*, which is not yet in the library, so the app fetches the official rulebook online via Tier 2 and saves a structured summary. From there, the demo generates a 60-second Quick Recap with page citations, saves it to personal history, and asks *"How is the initial setup"* to show a grounded answer backed by an exact excerpt from the rulebook.
 
