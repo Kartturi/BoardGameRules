@@ -64,8 +64,7 @@ describe("GameWorkspacePage", () => {
       "https://catan.example/rules.pdf",
     );
     expect(screen.getByText("Collect resources and build settlements.")).toBeInTheDocument();
-    expect(screen.getByText("Page 3")).toBeInTheDocument();
-    expect(screen.getByText("Place two settlements.")).toBeInTheDocument();
+    expect(screen.queryByText("Place two settlements.")).not.toBeInTheDocument();
   });
 
   it("should_render_ephemeral_ai_fallback_from_route_state_without_calling_sections_or_404ing", async () => {
@@ -121,21 +120,23 @@ describe("GameWorkspacePage", () => {
     );
   });
 
-  it("should_slice_large_section_lists_and_expand_when_clicking_show_more", async () => {
-    const user = userEvent.setup();
+  it("should_hide_raw_indexed_sections_and_show_indexed_notice_when_summary_is_empty", async () => {
     const manual = createManual({
       game_id: "gloomhaven",
       game_title: "Gloomhaven",
       source: "manual_pdf",
       is_verified: true,
       source_url_or_path: "incoming/gloomhaven.pdf",
+      summary_markdown: "",
     });
-    const sections: readonly RuleSectionResponse[] = Array.from({ length: 30 }, (_, index) => ({
-      chunk_id: `chunk-${index + 1}`,
-      page_number: index + 1,
-      section_title: `Rule Section ${index + 1}`,
-      text: `Detailed rule explanation number ${index + 1}.`,
-    }));
+    const sections: readonly RuleSectionResponse[] = [
+      {
+        chunk_id: "chunk-1",
+        page_number: 2,
+        section_title: "General Rules",
+        text: "Raw PDF chunk text that should stay hidden.",
+      },
+    ];
 
     const mockFetch = createWorkspaceFetchMock(async (url) => {
       if (url === "/api/v1/games/gloomhaven") {
@@ -156,15 +157,14 @@ describe("GameWorkspacePage", () => {
     renderWorkspace("/games/gloomhaven", mockFetch);
 
     await waitFor(() => {
-      expect(screen.getByText("Detailed rule explanation number 25.")).toBeInTheDocument();
+      expect(
+        screen.getByText("Official rulebook is indexed and ready for AI assistance."),
+      ).toBeInTheDocument();
     });
-    expect(screen.queryByText("Detailed rule explanation number 26.")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Show more sections (5 remaining)" }));
-
-    expect(screen.getByText("Detailed rule explanation number 26.")).toBeInTheDocument();
-    expect(screen.getByText("Detailed rule explanation number 30.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Show more sections/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Raw PDF chunk text that should stay hidden."),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Indexed Rulebook Sections/)).not.toBeInTheDocument();
   });
 
   it("should_not_render_storage_file_key_as_clickable_link", async () => {

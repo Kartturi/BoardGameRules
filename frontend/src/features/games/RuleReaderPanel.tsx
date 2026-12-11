@@ -1,18 +1,11 @@
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 
 import type { GameManualResponse, RuleSectionResponse } from "../../api/types";
 import { ErrorBanner } from "../../components/ErrorBanner";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { MarkdownContent } from "../../components/MarkdownContent";
 import { SourceBadge } from "../../components/SourceBadge";
-import {
-  countRemainingSections,
-  filterRuleSections,
-  getVisibleSections,
-  toSafeCoverImageDataUrl,
-  toSafeHttpUrl,
-  VISIBLE_SECTIONS_STEP,
-} from "./gameHelpers";
+import { toSafeCoverImageDataUrl, toSafeHttpUrl } from "./gameHelpers";
 
 export interface RuleReaderPanelProps {
   readonly manual: GameManualResponse;
@@ -31,20 +24,9 @@ export function RuleReaderPanel({
   fromCache = false,
   headerAction,
 }: RuleReaderPanelProps) {
-  const [sectionQuery, setSectionQuery] = useState("");
-  const [visibleCount, setVisibleCount] = useState(VISIBLE_SECTIONS_STEP);
-
   const safeSourceUrl = toSafeHttpUrl(manual.source_url_or_path);
   const safeCoverUrl = toSafeCoverImageDataUrl(manual.cover_image_data_url);
   const hasSummary = manual.summary_markdown.trim().length > 0;
-  const filteredSections = filterRuleSections(sections, sectionQuery);
-  const visibleSections = getVisibleSections(filteredSections, visibleCount);
-  const remainingSections = countRemainingSections(filteredSections.length, visibleSections.length);
-
-  function handleSectionFilterChange(nextQuery: string): void {
-    setSectionQuery(nextQuery);
-    setVisibleCount(VISIBLE_SECTIONS_STEP);
-  }
 
   return (
     <div className="space-y-6">
@@ -80,25 +62,59 @@ export function RuleReaderPanel({
           <h2 className="mb-3 text-lg font-bold text-slate-900">Rules Summary</h2>
           <MarkdownContent content={manual.summary_markdown} />
         </section>
-      ) : null}
+      ) : (
+        <MissingSummaryNotice
+          sectionsCount={sections.length}
+          sectionsLoading={sectionsLoading}
+          sectionsError={sectionsError}
+          hasSourceLink={safeSourceUrl !== null}
+        />
+      )}
+    </div>
+  );
+}
 
-      <SectionsDirectory
-        sections={sections}
-        filteredSections={filteredSections}
-        visibleSections={visibleSections}
-        remainingSections={remainingSections}
-        sectionQuery={sectionQuery}
-        sectionsLoading={sectionsLoading}
-        sectionsError={sectionsError}
-        onFilterChange={handleSectionFilterChange}
-        onShowMore={() => setVisibleCount((count) => count + VISIBLE_SECTIONS_STEP)}
-      />
+function MissingSummaryNotice({
+  sectionsCount,
+  sectionsLoading,
+  sectionsError,
+  hasSourceLink,
+}: {
+  readonly sectionsCount: number;
+  readonly sectionsLoading: boolean;
+  readonly sectionsError: string | null;
+  readonly hasSourceLink: boolean;
+}) {
+  if (sectionsLoading) {
+    return (
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+        <LoadingSpinner label="Checking indexed rulebook..." />
+      </section>
+    );
+  }
 
-      {!hasSummary && !sectionsLoading && !sectionsError && sections.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
-          No summary or indexed rule sections are available for this manual yet.
-        </div>
-      ) : null}
+  if (sectionsError) {
+    return <ErrorBanner title="Could not load rulebook status" message={sectionsError} />;
+  }
+
+  if (sectionsCount > 0) {
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-700 shadow-xs">
+        <p className="font-semibold text-slate-900">
+          Official rulebook is indexed and ready for AI assistance.
+        </p>
+        <p className="mt-1 text-slate-600">
+          Use <span className="font-medium text-slate-800">Quick Recap</span> for a clean overview
+          or <span className="font-medium text-slate-800">Ask Q&amp;A</span> for cited rule answers
+          {hasSourceLink ? ", or open the original PDF link above." : "."}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
+      No rules summary is available for this manual yet.
     </div>
   );
 }
@@ -128,112 +144,4 @@ function SourceMetadata({
     return <p className="text-xs text-slate-500">Source reference: {sourceValue}</p>;
   }
   return null;
-}
-
-interface SectionsDirectoryProps {
-  readonly sections: readonly RuleSectionResponse[];
-  readonly filteredSections: readonly RuleSectionResponse[];
-  readonly visibleSections: readonly RuleSectionResponse[];
-  readonly remainingSections: number;
-  readonly sectionQuery: string;
-  readonly sectionsLoading: boolean;
-  readonly sectionsError: string | null;
-  readonly onFilterChange: (nextQuery: string) => void;
-  readonly onShowMore: () => void;
-}
-
-function SectionsDirectory({
-  sections,
-  filteredSections,
-  visibleSections,
-  remainingSections,
-  sectionQuery,
-  sectionsLoading,
-  sectionsError,
-  onFilterChange,
-  onShowMore,
-}: SectionsDirectoryProps) {
-  if (sectionsLoading) {
-    return (
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-        <LoadingSpinner label="Loading indexed rulebook sections..." />
-      </section>
-    );
-  }
-
-  if (sectionsError) {
-    return <ErrorBanner title="Could not load rulebook sections" message={sectionsError} />;
-  }
-
-  if (sections.length === 0) {
-    return null;
-  }
-
-  return (
-    <section className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="text-lg font-bold text-slate-900">
-          Indexed Rulebook Sections ({filteredSections.length})
-        </h2>
-        <div className="w-full sm:w-72">
-          <label htmlFor="section-filter-input" className="sr-only">
-            Filter rulebook sections
-          </label>
-          <input
-            id="section-filter-input"
-            type="search"
-            value={sectionQuery}
-            onChange={(event) => onFilterChange(event.target.value)}
-            placeholder="Filter rulebook sections..."
-            className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 shadow-xs focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
-          />
-        </div>
-      </div>
-
-      {filteredSections.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-600">
-          No rulebook sections matched &ldquo;{sectionQuery.trim()}&rdquo;.
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {visibleSections.map((section) => (
-            <SectionCard key={section.chunk_id} section={section} />
-          ))}
-
-          {remainingSections > 0 ? (
-            <div className="flex justify-center pt-2">
-              <button
-                type="button"
-                onClick={onShowMore}
-                className="rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              >
-                Show more sections ({remainingSections} remaining)
-              </button>
-            </div>
-          ) : null}
-        </div>
-      )}
-    </section>
-  );
-}
-
-function SectionCard({ section }: { readonly section: RuleSectionResponse }) {
-  return (
-    <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-      {section.page_number !== null || section.section_title ? (
-        <div className="mb-2.5 flex flex-wrap items-center gap-2">
-          {section.page_number !== null ? (
-            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
-              Page {section.page_number}
-            </span>
-          ) : null}
-          {section.section_title ? (
-            <h3 className="text-sm font-semibold text-slate-900">{section.section_title}</h3>
-          ) : null}
-        </div>
-      ) : null}
-
-      <MarkdownContent content={section.text} />
-    </article>
-  );
 }
