@@ -24,6 +24,7 @@ Each task is defined in a concise markdown file with an **Objective** and **Requ
 19. **[Task 14c: AI Anti-Hallucination, Multi-Query Recap & Unofficial Q&A Fallback](done/task_014c_ai_grounding_and_fallback.md)**
 20. **[Task 15: Backend Composed Method & Stepdown Pattern Audit](done/task_015_backend_composed_method_audit.md)**
 21. **[Task 11: Docker & Docker Compose Containerization](done/task_011_docker_containerization.md)**
+22. **[Task 16: 1jour-1jeu.com Primary Rulebook Search Provider](done/task_016_onejour_rulebook_fetcher.md)**
 
 ## Task Backlog
 12. **[Task 13: GCP Cloud Run CD Deployment Pipeline](task_013_gcp_cd_deployment_pipeline.md)**

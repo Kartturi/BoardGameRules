@@ -133,7 +133,6 @@ def test_should_document_local_docker_and_gcp_cloud_run_variables_when_parsing_e
         "GOOGLE_CLOUD_LOCATION",
         "GEMINI_MODEL",
         "GEMINI_EMBEDDING_MODEL",
-        "GEMINI_SEARCH_MODEL",
         "QDRANT_URL",
         "QDRANT_API_KEY",
         "QDRANT_COLLECTION_NAME",

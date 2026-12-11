@@ -34,3 +34,6 @@ docker compose up --build
 - **Backend API**: `http://localhost:8080/health`
 - **Qdrant Dashboard**: `http://localhost:6333/dashboard`
 - **Batch PDF Drop Folder**: Drop `.pdf` files into `data/rulebooks/incoming/` and the `batch-worker` container will automatically ingest them.
+
+## Rulebook Sources & Attribution
+- **Primary Tier-2 Rulebook Discovery**: Queries [`en.1jour-1jeu.com`](https://en.1jour-1jeu.com/rules) on demand via `OneJourOneJeuUrlFinder` (caching ingested manuals in MongoDB/Qdrant to avoid repeat requests), falling back to Tier-3 AI generation when no manual is found. Intended strictly for personal and educational use; all rulebook copyrights belong to their respective publishers.

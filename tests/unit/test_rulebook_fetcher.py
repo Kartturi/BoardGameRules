@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ipaddress
 from pathlib import Path
-from types import SimpleNamespace
 
 import httpx
 import pymupdf
@@ -19,7 +18,7 @@ from boardgamerules.domain.exceptions import (
 from boardgamerules.fetcher.config import FetcherSettings
 from boardgamerules.fetcher.pdf_downloader import PdfDownloadConfig, PdfDownloader
 from boardgamerules.fetcher.rulebook_fetcher import InternetRulebookFetcher, RulebookFetcherConfig
-from boardgamerules.fetcher.search_provider import GeminiRulebookUrlFinder, RulebookUrlFinder
+from boardgamerules.fetcher.search_provider import RulebookUrlFinder
 from boardgamerules.rag.pdf_extractor import PyMuPdfTextExtractor
 
 _PUBLIC_IP = (ipaddress.ip_address("93.184.216.34"),)
@@ -54,7 +53,7 @@ def test_should_load_and_validate_fetcher_settings_from_env(tmp_path: Path) -> N
     # Arrange
     dotenv_file = tmp_path / ".env"
     dotenv_file.write_text(
-        'GEMINI_API_KEY="secret-key"\nGEMINI_SEARCH_MODEL="gemini-2.5-flash"\n',
+        'HTTP_TIMEOUT_SECONDS="22.5"\nUSER_AGENT="CustomFetcher/1.0"\n',
         encoding="utf-8",
     )
 
@@ -63,46 +62,12 @@ def test_should_load_and_validate_fetcher_settings_from_env(tmp_path: Path) -> N
     settings = FetcherSettings.from_env(environ={}, dotenv_path=dotenv_file)
 
     # Assert
-    assert default_settings.gemini_search_model == "gemini-3.5-flash-lite"
-    assert settings.gemini_search_model == "gemini-2.5-flash"
-    assert "secret-key" not in repr(settings)
+    assert default_settings.http_timeout_seconds == 15.0
+    assert settings.http_timeout_seconds == 22.5
+    assert settings.user_agent == "CustomFetcher/1.0"
 
     with pytest.raises(ValidationError):
         FetcherSettings(http_timeout_seconds=0.0)
-
-
-@pytest.mark.anyio
-async def test_should_prioritize_verified_grounding_urls_in_gemini_url_finder() -> None:
-    # Arrange
-    grounding_chunk = SimpleNamespace(
-        web=SimpleNamespace(
-            uri="https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc123",
-            title="Catan Official Rulebook PDF",
-        )
-    )
-    fake_response = SimpleNamespace(
-        text="Official PDF: https://publisher.example/catan-rules.pdf",
-        candidates=[
-            SimpleNamespace(grounding_metadata=SimpleNamespace(grounding_chunks=[grounding_chunk]))
-        ],
-    )
-
-    async def _fake_generate_content(**_kwargs):
-        return fake_response
-
-    fake_client = SimpleNamespace(
-        aio=SimpleNamespace(models=SimpleNamespace(generate_content=_fake_generate_content))
-    )
-    finder = GeminiRulebookUrlFinder(client=fake_client, model="gemini-2.5-flash")
-
-    # Act
-    urls = await finder.find_pdf_urls("Catan")
-
-    # Assert
-    assert urls == (
-        "https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc123",
-        "https://publisher.example/catan-rules.pdf",
-    )
 
 
 @pytest.mark.anyio

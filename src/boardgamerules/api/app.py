@@ -10,7 +10,6 @@ from dataclasses import dataclass
 import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from google import genai
 from pydantic import ValidationError
 from qdrant_client import AsyncQdrantClient
 
@@ -50,17 +49,15 @@ from boardgamerules.domain.contracts import (
 from boardgamerules.domain.exceptions import (
     AiGenerationError,
     DomainValidationError,
-    ExternalRuleFetchError,
 )
-from boardgamerules.domain.manual import FetchedRulebook
 from boardgamerules.domain.rag import RuleChunk
+from boardgamerules.fetcher import create_primary_url_finder
 from boardgamerules.fetcher.config import FetcherSettings
 from boardgamerules.fetcher.pdf_downloader import PdfDownloadConfig, PdfDownloader
 from boardgamerules.fetcher.rulebook_fetcher import (
     InternetRulebookFetcher,
     RulebookFetcherConfig,
 )
-from boardgamerules.fetcher.search_provider import GeminiRulebookUrlFinder
 from boardgamerules.logging_config import configure_logging
 from boardgamerules.orchestrator.models import OrchestratorDependencies
 from boardgamerules.orchestrator.service import RuleOrchestrator
@@ -292,7 +289,7 @@ def _build_ai_generator(
         )
     logger.warning(
         "GEMINI_API_KEY and GOOGLE_GENAI_USE_VERTEXAI are unset; "
-        "AI generation and internet rulebook search will return 502 until configured",
+        "AI rule generation, quick recaps, and Q&A will return 502 until configured",
         extra={"auth_mode": str(api_settings.auth_mode)},
     )
     return _UnconfiguredAiRuleGenerator()
@@ -303,21 +300,7 @@ def _build_rulebook_fetcher(
     fetcher_settings: FetcherSettings,
     http_client: httpx.AsyncClient,
 ) -> RulebookFetcher:
-    if fetcher_settings.use_vertexai:
-        genai_client = genai.Client(vertexai=True)
-    elif fetcher_settings.gemini_api_key:
-        genai_client = genai.Client(api_key=fetcher_settings.gemini_api_key)
-    elif api_settings.auth_mode == AuthMode.GOOGLE:
-        raise DomainValidationError(
-            "Set GEMINI_API_KEY or GOOGLE_GENAI_USE_VERTEXAI=true when AUTH_MODE=google."
-        )
-    else:
-        return _UnconfiguredRulebookFetcher()
-
-    url_finder = GeminiRulebookUrlFinder(
-        client=genai_client,
-        model=fetcher_settings.gemini_search_model,
-    )
+    primary_finder = create_primary_url_finder(http_client, fetcher_settings)
     downloader = PdfDownloader(
         http_client=http_client,
         config=PdfDownloadConfig(
@@ -328,7 +311,7 @@ def _build_rulebook_fetcher(
         ),
     )
     return InternetRulebookFetcher(
-        url_finder=url_finder,
+        url_finder=primary_finder,
         downloader=downloader,
         pdf_extractor=PyMuPdfTextExtractor(),
         config=RulebookFetcherConfig(max_candidates=fetcher_settings.max_candidates),
@@ -372,8 +355,3 @@ class _UnconfiguredAiRuleGenerator(AiRuleGenerator):
         chunks: Sequence[RuleChunk],
     ) -> GeneratedRuleAnswer:
         raise AiGenerationError("AI generator is not configured.")
-
-
-class _UnconfiguredRulebookFetcher(RulebookFetcher):
-    async def fetch_rulebook(self, game_title: str) -> FetchedRulebook:
-        raise ExternalRuleFetchError("Internet rulebook fetcher is not configured.")

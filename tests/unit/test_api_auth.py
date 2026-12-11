@@ -357,13 +357,10 @@ def test_should_load_api_settings_from_dotenv_with_empty_admin_emails_and_cors_l
 
 
 @pytest.mark.anyio
-async def test_should_build_internet_rulebook_fetcher_with_valid_pdf_downloader_wiring(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_should_build_internet_rulebook_fetcher_with_valid_pdf_downloader_wiring() -> None:
     # Arrange
-    monkeypatch.setattr("boardgamerules.api.app.genai.Client", lambda **kwargs: object())
     api_settings = ApiSettings(auth_mode=AuthMode.DEV_LOCAL)
-    fetcher_settings = FetcherSettings(gemini_api_key="test-gemini-key")
+    fetcher_settings = FetcherSettings()
 
     # Act
     async with httpx.AsyncClient() as http_client:
@@ -504,3 +501,23 @@ async def test_should_enforce_upload_size_limit_middleware_on_header_and_stream(
     # Assert
     assert sent_header_check[0]["status"] == 413
     assert sent_stream_check[0]["status"] == 413
+
+
+@pytest.mark.anyio
+async def test_should_wire_primary_catalog_finder_without_gemini_key() -> None:
+    # Arrange
+    from boardgamerules.fetcher.onejour_provider import OneJourOneJeuUrlFinder
+
+    api_settings = ApiSettings(auth_mode=AuthMode.DEV_LOCAL)
+
+    # Act
+    async with httpx.AsyncClient() as http_client:
+        fetcher = _build_rulebook_fetcher(
+            api_settings,
+            FetcherSettings(),
+            http_client,
+        )
+
+    # Assert
+    assert isinstance(fetcher, InternetRulebookFetcher)
+    assert isinstance(fetcher._url_finder, OneJourOneJeuUrlFinder)
