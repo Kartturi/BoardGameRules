@@ -1,7 +1,4 @@
 
-
-https://github.com/user-attachments/assets/699b5911-a5e7-4e8a-b80b-1b0d8c628c1e
-
 # BoardGameRules
 
 BoardGameRules is an AI-powered assistant for board game rules. Instead of flipping through long PDF rulebooks at the table, you can look up any game to read a clean rules summary, get a 60-second Quick Recap, ask specific rule questions with exact page references, and save useful answers to your personal history.
@@ -21,6 +18,8 @@ Finally, if no official PDF can be found online, the app falls back to **AI gene
 The two-minute demo video walks through all three tiers in action. It starts with a search for *Azul*, which is not yet in the library, so the app fetches the official rulebook online via Tier 2 and saves a structured summary. From there, the demo generates a 60-second Quick Recap with page citations, saves it to personal history, and asks *"How is the initial setup"* to show a grounded answer backed by an exact excerpt from the rulebook.
 
 Next, the demo switches to **Saved History** to show the persisted recap, then demonstrates the admin workflow by uploading an official *Terraforming Mars* PDF that the background worker indexes into the Tier 1 library. Finally, it searches for *Kimble*, a game with no available online PDF, showing how Tier 3 steps in with an AI-generated summary clearly marked as **Unverified**.
+
+https://github.com/user-attachments/assets/699b5911-a5e7-4e8a-b80b-1b0d8c628c1e
 
 ## Documentation & Links
 - **[DESIGN.md](DESIGN.md)**: Architecture, technology stack, and recorded engineering decisions.
