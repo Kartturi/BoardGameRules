@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import pymupdf
@@ -10,11 +11,13 @@ from qdrant_client import AsyncQdrantClient
 
 from boardgamerules.batch import (
     BatchIngestionDependencies,
+    BatchIngestionResult,
     LocalPdfStorage,
     PdfBatchIngestor,
     parse_batch_cli_args,
     run_batch_once,
 )
+from boardgamerules.batch.cli import run_batch_worker
 from boardgamerules.db import InMemoryNoSqlRepository
 from boardgamerules.domain import (
     GameManual,
@@ -264,3 +267,30 @@ async def test_should_parse_cli_args_and_execute_run_batch_once(tmp_path: Path) 
     assert args.poll_interval == 0.0
     assert result.processed_keys == ("incoming/azul.pdf",)
     assert (tmp_path / "processed" / "azul.pdf").is_file()
+
+
+@pytest.mark.anyio
+async def test_should_retry_after_transient_error_when_batch_worker_is_polling(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    attempts = 0
+
+    async def fake_run_batch_once(*, base_dir: Path) -> BatchIngestionResult:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError("transient connection reset")
+        raise asyncio.CancelledError
+
+    async def fake_sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr("boardgamerules.batch.cli.run_batch_once", fake_run_batch_once)
+    monkeypatch.setattr("boardgamerules.batch.cli.asyncio.sleep", fake_sleep)
+
+    # Act & Assert
+    with pytest.raises(asyncio.CancelledError):
+        await run_batch_worker(base_dir=tmp_path, poll_interval=1.0)
+    assert attempts == 2

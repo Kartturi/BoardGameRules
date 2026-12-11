@@ -23,9 +23,9 @@ Each task is defined in a concise markdown file with an **Objective** and **Requ
 18. **[Task 14b: PDF Page-1 Cover Thumbnails & Clean Upload Filenames](done/task_014b_pdf_cover_thumbnails.md)**
 19. **[Task 14c: AI Anti-Hallucination, Multi-Query Recap & Unofficial Q&A Fallback](done/task_014c_ai_grounding_and_fallback.md)**
 20. **[Task 15: Backend Composed Method & Stepdown Pattern Audit](done/task_015_backend_composed_method_audit.md)**
+21. **[Task 11: Docker & Docker Compose Containerization](done/task_011_docker_containerization.md)**
 
 ## Task Backlog
-11. **[Task 11: Docker & Docker Compose Containerization](task_011_docker_containerization.md)**
 12. **[Task 13: GCP Cloud Run CD Deployment Pipeline](task_013_gcp_cd_deployment_pipeline.md)**
 
 ## Workflow

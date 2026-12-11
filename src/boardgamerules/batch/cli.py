@@ -67,7 +67,18 @@ async def run_batch_worker(
         extra={"base_dir": str(base_dir), "poll_interval_seconds": poll_interval},
     )
     while True:
-        result = await run_batch_once(base_dir=base_dir)
+        try:
+            result = await run_batch_once(base_dir=base_dir)
+        except Exception:
+            if poll_interval <= 0.0:
+                raise
+            logger.exception(
+                "Batch ingestion pass failed; retrying after poll interval",
+                extra={"poll_interval_seconds": poll_interval},
+            )
+            await asyncio.sleep(poll_interval)
+            continue
+
         _log_batch_result(result)
         if poll_interval <= 0.0:
             return result

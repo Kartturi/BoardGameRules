@@ -21,3 +21,16 @@ uv run ruff format --check .
 uv run python scripts/collect_concepts.py
 uv run python scripts/collect_concepts.py --check
 ```
+
+## Docker Compose (Full Stack)
+```bash
+# Copy environment template (optional for local dev_local mode)
+cp .env.example .env
+
+# Build and start Frontend, Backend API, Batch PDF Worker, MongoDB, and Qdrant
+docker compose up --build
+```
+- **Frontend UI**: `http://localhost:3000`
+- **Backend API**: `http://localhost:8080/health`
+- **Qdrant Dashboard**: `http://localhost:6333/dashboard`
+- **Batch PDF Drop Folder**: Drop `.pdf` files into `data/rulebooks/incoming/` and the `batch-worker` container will automatically ingest them.
