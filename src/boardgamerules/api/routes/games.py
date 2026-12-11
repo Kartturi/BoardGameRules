@@ -65,7 +65,7 @@ async def get_cached_game_manual(
     game_id: Annotated[str, Path(min_length=1, max_length=200)],
     dependencies: Annotated[AppDependencies, Depends(get_dependencies)],
 ) -> GameManualResponse:
-    manual = await _require_active_manual(game_id, dependencies)
+    manual = await dependencies.orchestrator.get_cached_manual(game_id)
     return manual_to_response(manual)
 
 

@@ -871,3 +871,62 @@ async def test_should_delete_user_history_entry_and_raise_when_missing_or_owned_
     assert await orchestrator.list_user_history("user-alice") == ()
     with pytest.raises(HistoryEntryNotFoundError, match=saved.entry_id):
         await orchestrator.delete_user_entry("user-alice", saved.entry_id)
+
+
+@pytest.mark.anyio
+async def test_should_backfill_empty_summary_markdown_when_opening_cached_game(
+    base_dependencies: OrchestratorDependencies,
+) -> None:
+    # Arrange
+    class _SummarizingAiGenerator(_FakeAiRuleGenerator):
+        async def generate_grounded_rules(
+            self,
+            game_title: str,
+            chunks: Sequence[RuleChunk],
+        ) -> GeneratedRulebook:
+            return GeneratedRulebook(
+                game_title=game_title,
+                overview="Synthesized when game was opened.",
+                setup_steps=("Shuffle cards.",),
+                turn_structure=("Draw and play.",),
+                winning_condition="Highest score wins.",
+                source=ManualSource.MANUAL_PDF,
+            )
+
+    existing_manual = GameManual(
+        manual_id="manual-wingspan-01",
+        game_id="wingspan",
+        game_title="Wingspan",
+        source=ManualSource.MANUAL_PDF,
+        status=ManualStatus.READY,
+        summary_markdown="",
+    )
+    await base_dependencies.manual_repo.save_manual(existing_manual)
+    await base_dependencies.rag_engine.index_chunks(
+        (
+            RuleChunk(
+                chunk_id="wingspan-p1-c0001",
+                game_id="wingspan",
+                page_number=1,
+                section_title="Setup",
+                text="Each player receives 5 bird cards and 5 food tokens.",
+            ),
+        )
+    )
+    deps = OrchestratorDependencies(
+        manual_repo=base_dependencies.manual_repo,
+        history_repo=base_dependencies.history_repo,
+        rag_engine=base_dependencies.rag_engine,
+        rulebook_fetcher=base_dependencies.rulebook_fetcher,
+        ai_generator=_SummarizingAiGenerator(),
+    )
+    orchestrator = RuleOrchestrator(deps)
+
+    # Act
+    opened = await orchestrator.get_cached_manual("wingspan")
+
+    # Assert
+    assert "Synthesized when game was opened." in opened.summary_markdown
+    persisted = await base_dependencies.manual_repo.get_active_manual("wingspan")
+    assert persisted is not None
+    assert "Synthesized when game was opened." in persisted.summary_markdown

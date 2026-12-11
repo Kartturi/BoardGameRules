@@ -83,6 +83,22 @@ class RuleOrchestrator:
                 return cached_after_lock
             return await self._fetch_or_fallback_rules(game_id=game_id, game_title=clean_title)
 
+    async def get_cached_manual(self, game_id: str) -> GameManual:
+        canonical_id = normalize_game_id(game_id)
+        manual = await self._manual_repo.get_active_manual(canonical_id)
+        if manual is None:
+            raise ManualNotFoundError(canonical_id)
+        if not manual.is_verified or manual.summary_markdown.strip():
+            return manual
+
+        async with self._get_resolution_lock(canonical_id):
+            latest = await self._manual_repo.get_active_manual(canonical_id)
+            if latest is None:
+                raise ManualNotFoundError(canonical_id)
+            if not latest.is_verified or latest.summary_markdown.strip():
+                return latest
+            return await self._try_backfill_manual_summary(latest)
+
     async def generate_quick_recap(self, game_title: str, top_k: int = 8) -> QuickRecap:
         _validate_top_k(top_k)
         resolved = await self.resolve_rules(game_title)
