@@ -22,7 +22,7 @@ export function saveHistoryEntry(
 }
 
 export function deleteHistoryEntry(client: ApiClient, entryId: string): Promise<void> {
-  return client.request<void>(`/api/v1/history/${encodeURIComponent(entryId)}`, {
+  return client.request<undefined>(`/api/v1/history/${encodeURIComponent(entryId)}`, {
     method: "DELETE",
   });
 }
