@@ -19,6 +19,7 @@ def _run_nginx_entrypoint(
     *,
     port: str | None = None,
     backend_origin: str | None = None,
+    csp_connect_origin: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
@@ -28,6 +29,8 @@ def _run_nginx_entrypoint(
         env["PORT"] = port
     if backend_origin is not None:
         env["BACKEND_ORIGIN"] = backend_origin
+    if csp_connect_origin is not None:
+        env["CSP_CONNECT_ORIGIN"] = csp_connect_origin
 
     return subprocess.run(
         ["/bin/sh", str(NGINX_ENTRYPOINT_PATH)],
@@ -153,6 +156,7 @@ def test_should_document_local_docker_and_gcp_cloud_run_variables_when_parsing_e
         "BACKEND_PORT",
         "FRONTEND_PORT",
         "BACKEND_ORIGIN",
+        "CSP_CONNECT_ORIGIN",
     }
 
     # Assert
@@ -207,28 +211,67 @@ def test_should_render_static_spa_nginx_config_when_backend_origin_is_empty(
     assert "try_files $uri $uri/ /index.html;" in rendered
 
 
-@pytest.mark.parametrize(
-    ("port", "backend_origin"),
-    [
-        ("0", ""),
-        ("70000", ""),
-        ("abc", ""),
-        ("8080", "http://backend:8080; return 200;"),
-        ("8080", "http://backend:8080\nreturn 200;"),
-        ("8080", "http://backend:8080/api"),
-        ("8080", "ftp://backend:8080"),
-    ],
-)
-def test_should_fail_fast_when_nginx_entrypoint_receives_invalid_port_or_backend_origin(
+def test_should_render_csp_header_in_all_three_blocks_and_append_csp_connect_origin(
     tmp_path: Path,
-    port: str,
-    backend_origin: str,
 ) -> None:
     # Arrange
     conf_path = tmp_path / "default.conf"
 
     # Act
-    result = _run_nginx_entrypoint(conf_path, port=port, backend_origin=backend_origin)
+    result = _run_nginx_entrypoint(
+        conf_path,
+        csp_connect_origin="https://api.boardgamerules.example/",
+    )
+    rendered = conf_path.read_text(encoding="utf-8")
+
+    # Assert
+    assert result.returncode == 0, result.stderr
+    assert "${CSP_POLICY}" not in rendered
+    assert "try_files $uri =404;" in rendered
+    assert "try_files $uri $uri/ /index.html;" in rendered
+    csp_matches = re.findall(r'add_header Content-Security-Policy "([^"]+)" always;', rendered)
+    assert len(csp_matches) == 3
+    policy = csp_matches[0]
+    assert all(match == policy for match in csp_matches)
+    assert "script-src 'self' https://accounts.google.com/gsi/client;" in policy
+    assert "unsafe-eval" not in policy
+    expected_connect = (
+        "connect-src 'self' https://accounts.google.com/gsi/ https://api.boardgamerules.example"
+    )
+    assert expected_connect in policy
+
+
+@pytest.mark.parametrize(
+    ("port", "backend_origin", "csp_connect_origin"),
+    [
+        ("0", "", ""),
+        ("70000", "", ""),
+        ("abc", "", ""),
+        ("8080", "http://backend:8080; return 200;", ""),
+        ("8080", "http://backend:8080\nreturn 200;", ""),
+        ("8080", "http://backend:8080/api", ""),
+        ("8080", "ftp://backend:8080", ""),
+        ("8080", "", "https://api.example.com; script-src 'unsafe-inline'"),
+        ("8080", "", "https://api.example.com/v1"),
+        ("8080", "", "javascript:alert(1)"),
+    ],
+)
+def test_should_fail_fast_when_nginx_entrypoint_receives_invalid_port_or_origin(
+    tmp_path: Path,
+    port: str,
+    backend_origin: str,
+    csp_connect_origin: str,
+) -> None:
+    # Arrange
+    conf_path = tmp_path / "default.conf"
+
+    # Act
+    result = _run_nginx_entrypoint(
+        conf_path,
+        port=port,
+        backend_origin=backend_origin,
+        csp_connect_origin=csp_connect_origin,
+    )
 
     # Assert
     assert result.returncode != 0

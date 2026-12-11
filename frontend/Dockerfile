@@ -23,7 +23,8 @@ COPY --from=builder /app/dist /usr/share/nginx/html
 COPY --chmod=755 docker/25-render-nginx-config.sh /docker-entrypoint.d/25-render-nginx-config.sh
 
 ENV PORT=8080 \
-    BACKEND_ORIGIN=""
+    BACKEND_ORIGIN="" \
+    CSP_CONNECT_ORIGIN=""
 
 EXPOSE 8080
 

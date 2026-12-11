@@ -27,6 +27,7 @@ Each task is defined in a concise markdown file with an **Objective** and **Requ
 22. **[Task 16: 1jour-1jeu.com Primary Rulebook Search Provider](done/task_016_onejour_rulebook_fetcher.md)**
 23. **[Task 17: Grounded PDF Rules Summary Synthesis & Transient 503 Retry](done/task_017_grounded_pdf_rules_summary.md)**
 24. **[Task 18: Hide Raw Indexed Rulebook Sections & Prepend Latest Q&A](done/task_018_hide_raw_pdf_sections.md)**
+25. **[Task 20: Frontend Content-Security-Policy Header](done/task_020_frontend_content_security_policy.md)**
 
 ## Task Backlog
 12. **[Task 13: GCP Cloud Run CD Deployment Pipeline](task_013_gcp_cd_deployment_pipeline.md)**

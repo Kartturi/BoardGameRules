@@ -92,5 +92,6 @@ The rules are downloaded to the rag system, so users can ask specific questions 
   - **PDF Storage Abstraction (`PdfStorage` Protocol)**: **Local filesystem folder** (`LocalPdfStorage`) for local Docker Compose development and **Google Cloud Storage (GCS) bucket** (`GcsPdfStorage`) for stateless GCP deployment.
   - **Cloud Databases**: **MongoDB** (`mongo:7` locally, **MongoDB Atlas** free tier on GCP via `MONGODB_URI`) + **Qdrant** (`qdrant/qdrant` locally, **Qdrant Cloud** free tier on GCP via `QDRANT_URL` & `QDRANT_API_KEY`).
   - **AI Configuration**: `google-genai` configured to support both a local `GEMINI_API_KEY` and GCP **Vertex AI** IAM (`GOOGLE_GENAI_USE_VERTEXAI=true`).
+- **Frontend Content-Security-Policy (Nginx)**: `frontend/docker/25-render-nginx-config.sh` emits a strict `Content-Security-Policy` header in `server`, `location /assets/`, and `location = /index.html` (repeated in every `location` block that declares `add_header`, because Nginx drops inherited `server` headers when a `location` defines its own `add_header`). `script-src` disallows `'unsafe-inline'`/`'unsafe-eval'` while allowing Google Identity Services (`https://accounts.google.com/gsi/client`), and `CSP_CONNECT_ORIGIN` optionally appends a validated cross-origin API target to `connect-src` for Cloud Run deployments.
 
 
