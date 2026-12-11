@@ -1,6 +1,24 @@
 # BoardGameRules
 
-An AI-powered **Board Game Rulebook RAG & Assistant Platform** that resolves board game rules via a 3-tier pipeline (`Indexed RAG` $\rightarrow$ `Internet API Fetch + RAG` $\rightarrow$ `AI Fallback Generation`), generates Quick Recaps, answers grounded rulebook questions with page citations, and saves user history.
+BoardGameRules is an AI-powered assistant for board game rules. Instead of flipping through long PDF rulebooks at the table, you can look up any game to read a clean rules summary, get a 60-second Quick Recap, ask specific rule questions with exact page references, and save useful answers to your personal history.
+
+## How It Finds Rules
+
+Whenever you search for a game, the app works through three tiers in order so that official rulebooks always come first.
+
+First, it checks your **saved library** (Tier 1). If an admin has already uploaded the rulebook PDF or another player has searched for the game before, the rules and indexed pages are already stored in the database and load right away.
+
+If the game is not in the library yet, the app moves to **online rulebook discovery** (Tier 2). It searches the web for the official PDF rulebook, reads and indexes its pages for search, and generates a structured rules summary so that future visits are instant.
+
+Finally, if no official PDF can be found online, the app falls back to **AI generation** (Tier 3). Gemini creates a rules overview from its general knowledge and clearly labels it as **Unverified** so you always know whether an answer comes from an official rulebook or from AI memory.
+
+## Demo
+
+<!-- Drag and drop BoardGameRules_demo_final.mp4 here in GitHub's web editor to embed the inline video player -->
+
+The two-minute demo video walks through all three tiers in action. It starts with a search for *Azul*, which is not yet in the library, so the app fetches the official rulebook online via Tier 2 and saves a structured summary. From there, the demo generates a 60-second Quick Recap with page citations, saves it to personal history, and asks *"How is the initial setup"* to show a grounded answer backed by an exact excerpt from the rulebook.
+
+Next, the demo switches to **Saved History** to show the persisted recap, then demonstrates the admin workflow by uploading an official *Terraforming Mars* PDF that the background worker indexes into the Tier 1 library. Finally, it searches for *Kimble*, a game with no available online PDF, showing how Tier 3 steps in with an AI-generated summary clearly marked as **Unverified**.
 
 ## Documentation & Links
 - **[DESIGN.md](DESIGN.md)**: Architecture, technology stack, and recorded engineering decisions.
