@@ -151,6 +151,8 @@ def test_should_document_local_docker_and_gcp_cloud_run_variables_when_parsing_e
         "GOOGLE_OAUTH_CLIENT_ID",
         "AUTH_SECRET_KEY",
         "ADMIN_EMAILS",
+        "ENFORCE_EMAIL_ALLOWLIST",
+        "ALLOWED_EMAILS",
         "CORS_ORIGINS",
         "PORT",
         "BACKEND_PORT",

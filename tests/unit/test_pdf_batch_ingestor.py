@@ -17,9 +17,14 @@ from boardgamerules.batch import (
     parse_batch_cli_args,
     run_batch_once,
 )
-from boardgamerules.batch.cli import run_batch_worker
+from boardgamerules.batch.cli import (
+    BatchStorageSettings,
+    assert_safe_cloud_run_job_config,
+    run_batch_worker,
+)
 from boardgamerules.db import InMemoryNoSqlRepository
 from boardgamerules.domain import (
+    DomainValidationError,
     GameManual,
     ManualSource,
     ManualStatus,
@@ -277,7 +282,11 @@ async def test_should_retry_after_transient_error_when_batch_worker_is_polling(
     # Arrange
     attempts = 0
 
-    async def fake_run_batch_once(*, base_dir: Path) -> BatchIngestionResult:
+    async def fake_run_batch_once(
+        *,
+        base_dir: Path,
+        gcs_bucket: str | None = None,
+    ) -> BatchIngestionResult:
         nonlocal attempts
         attempts += 1
         if attempts == 1:
@@ -294,3 +303,48 @@ async def test_should_retry_after_transient_error_when_batch_worker_is_polling(
     with pytest.raises(asyncio.CancelledError):
         await run_batch_worker(base_dir=tmp_path, poll_interval=1.0)
     assert attempts == 2
+
+
+def test_should_parse_gcs_bucket_cli_arg_and_fail_fast_for_unsafe_cloud_run_job_config() -> None:
+    # Arrange
+    args = parse_batch_cli_args(["--gcs-bucket", "cli-bucket"])
+    env_storage = BatchStorageSettings.from_env({"GCS_RULEBOOKS_BUCKET": "env-bucket"})
+    incomplete_rag = RagSettings(
+        qdrant_url="https://cluster.qdrant.io:6333",
+        qdrant_collection_name="rulebook_chunks",
+        qdrant_vector_size=768,
+        gemini_embedding_model="gemini-embedding-001",
+    )
+    complete_rag = RagSettings(
+        qdrant_url="https://cluster.qdrant.io:6333",
+        qdrant_collection_name="rulebook_chunks",
+        qdrant_vector_size=768,
+        gemini_embedding_model="gemini-embedding-001",
+        mongodb_uri="mongodb+srv://user:pass@cluster.mongodb.net/",
+        mongodb_database="boardgamerules",
+        use_vertexai=True,
+    )
+
+    # Act / Assert
+    assert args.gcs_bucket == "cli-bucket"
+    assert env_storage.gcs_rulebooks_bucket == "env-bucket"
+
+    with pytest.raises(DomainValidationError, match="GCS_RULEBOOKS_BUCKET"):
+        assert_safe_cloud_run_job_config(
+            complete_rag,
+            gcs_bucket=None,
+            environ={"CLOUD_RUN_JOB": "boardgamerules-batch"},
+        )
+
+    with pytest.raises(DomainValidationError, match="MONGODB_URI"):
+        assert_safe_cloud_run_job_config(
+            incomplete_rag,
+            gcs_bucket="env-bucket",
+            environ={"CLOUD_RUN_JOB": "boardgamerules-batch"},
+        )
+
+    assert_safe_cloud_run_job_config(
+        complete_rag,
+        gcs_bucket="env-bucket",
+        environ={"CLOUD_RUN_JOB": "boardgamerules-batch"},
+    )

@@ -1,0 +1,309 @@
+name: Deploy to GCP Cloud Run
+
+on:
+  workflow_run:
+    workflows:
+      - CI
+    types:
+      - completed
+    branches:
+      - master
+  workflow_dispatch:
+
+# CONCEPT: [System Design] Keyless OIDC Workload Identity & Non-Cancelling CD Concurrency
+# Using GitHub OIDC (id-token: write) lets Actions impersonate a dedicated GCP deployer
+# service account without storing any static JSON keys, while cancel-in-progress: false
+# ensures an active Cloud Run rollout is never interrupted mid-flight.
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-gcp-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build, Push & Deploy to Cloud Run
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_REGION: ${{ vars.GCP_REGION || 'europe-north1' }}
+      VERTEX_AI_LOCATION: ${{ vars.VERTEX_AI_LOCATION || 'europe-west4' }}
+      GCP_ARTIFACT_REGISTRY_REPO: ${{ vars.GCP_ARTIFACT_REGISTRY_REPO || 'boardgamerules' }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_DEPLOYER_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOYER_SERVICE_ACCOUNT }}
+      CLOUD_RUN_BACKEND_SERVICE: ${{ vars.CLOUD_RUN_BACKEND_SERVICE || 'boardgamerules-api' }}
+      CLOUD_RUN_FRONTEND_SERVICE: ${{ vars.CLOUD_RUN_FRONTEND_SERVICE || 'boardgamerules-frontend' }}
+      CLOUD_RUN_BATCH_JOB: ${{ vars.CLOUD_RUN_BATCH_JOB || 'boardgamerules-batch' }}
+      API_SERVICE_ACCOUNT: ${{ vars.API_SERVICE_ACCOUNT || format('boardgamerules-api@{0}.iam.gserviceaccount.com', vars.GCP_PROJECT_ID) }}
+      FRONTEND_SERVICE_ACCOUNT: ${{ vars.FRONTEND_SERVICE_ACCOUNT || format('boardgamerules-frontend@{0}.iam.gserviceaccount.com', vars.GCP_PROJECT_ID) }}
+      BATCH_SERVICE_ACCOUNT: ${{ vars.BATCH_SERVICE_ACCOUNT || format('boardgamerules-batch@{0}.iam.gserviceaccount.com', vars.GCP_PROJECT_ID) }}
+      GCS_RULEBOOKS_BUCKET: ${{ vars.GCS_RULEBOOKS_BUCKET }}
+      GOOGLE_OAUTH_CLIENT_ID: ${{ vars.GOOGLE_OAUTH_CLIENT_ID }}
+      ENFORCE_EMAIL_ALLOWLIST: ${{ vars.ENFORCE_EMAIL_ALLOWLIST || 'true' }}
+      ALLOWED_EMAILS: ${{ vars.ALLOWED_EMAILS }}
+      ADMIN_EMAILS: ${{ vars.ADMIN_EMAILS }}
+      CORS_ORIGINS: ${{ vars.CORS_ORIGINS }}
+      QDRANT_URL: ${{ vars.QDRANT_URL }}
+      QDRANT_COLLECTION_NAME: ${{ vars.QDRANT_COLLECTION_NAME || 'rulebook_chunks' }}
+      QDRANT_VECTOR_SIZE: ${{ vars.QDRANT_VECTOR_SIZE || '768' }}
+      MONGODB_DATABASE: ${{ vars.MONGODB_DATABASE || 'boardgamerules' }}
+      GOOGLE_GENAI_USE_VERTEXAI: ${{ vars.GOOGLE_GENAI_USE_VERTEXAI || 'true' }}
+      GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
+      GEMINI_EMBEDDING_MODEL: ${{ vars.GEMINI_EMBEDDING_MODEL || 'gemini-embedding-001' }}
+      LOG_LEVEL: ${{ vars.LOG_LEVEL || 'INFO' }}
+      IMAGE_TAG: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+    steps:
+      - name: Checkout verified commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Validate deployment configuration
+        run: |
+          set -euo pipefail
+          required_vars=(
+            GCP_PROJECT_ID
+            GCP_REGION
+            GCP_WORKLOAD_IDENTITY_PROVIDER
+            GCP_DEPLOYER_SERVICE_ACCOUNT
+            GCP_ARTIFACT_REGISTRY_REPO
+            GCS_RULEBOOKS_BUCKET
+            GOOGLE_OAUTH_CLIENT_ID
+            QDRANT_URL
+          )
+          for var_name in "${required_vars[@]}"; do
+            if [ -z "${!var_name:-}" ]; then
+              echo "::error::Required GitHub variable '${var_name}' is not set."
+              exit 1
+            fi
+          done
+          if [ "${ENFORCE_EMAIL_ALLOWLIST}" != "false" ] && [ -z "${ALLOWED_EMAILS:-}" ] && [ -z "${ADMIN_EMAILS:-}" ]; then
+            echo "::error::ENFORCE_EMAIL_ALLOWLIST is enabled, but both ALLOWED_EMAILS and ADMIN_EMAILS are empty."
+            exit 1
+          fi
+
+      - name: Authenticate to GCP via Workload Identity Federation (OIDC)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SERVICE_ACCOUNT }}
+
+      - name: Set up Google Cloud CLI
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker authentication for Artifact Registry
+        run: |
+          gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push backend API image
+        id: build-backend
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          target: api
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.GCP_ARTIFACT_REGISTRY_REPO }}/backend:${{ env.IMAGE_TAG }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build and push batch worker image
+        id: build-batch
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          target: batch
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.GCP_ARTIFACT_REGISTRY_REPO }}/batch-worker:${{ env.IMAGE_TAG }}
+          cache-from: type=gha,scope=backend
+
+      - name: Build and push frontend SPA image
+        id: build-frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: frontend/Dockerfile
+          platforms: linux/amd64
+          push: true
+          build-args: |
+            VITE_API_BASE_URL=
+          tags: ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.GCP_ARTIFACT_REGISTRY_REPO }}/frontend:${{ env.IMAGE_TAG }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+      - name: Generate Cloud Run environment variable files
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          backend_env = {
+              "AUTH_MODE": "google",
+              "ENFORCE_EMAIL_ALLOWLIST": os.environ["ENFORCE_EMAIL_ALLOWLIST"],
+              "ALLOWED_EMAILS": os.environ.get("ALLOWED_EMAILS", ""),
+              "ADMIN_EMAILS": os.environ.get("ADMIN_EMAILS", ""),
+              "GOOGLE_OAUTH_CLIENT_ID": os.environ["GOOGLE_OAUTH_CLIENT_ID"],
+              "LOG_FORMAT": "json",
+              "LOG_LEVEL": os.environ["LOG_LEVEL"],
+              "MONGODB_DATABASE": os.environ["MONGODB_DATABASE"],
+              "QDRANT_URL": os.environ["QDRANT_URL"],
+              "QDRANT_COLLECTION_NAME": os.environ["QDRANT_COLLECTION_NAME"],
+              "QDRANT_VECTOR_SIZE": os.environ["QDRANT_VECTOR_SIZE"],
+              "GEMINI_MODEL": os.environ["GEMINI_MODEL"],
+              "GEMINI_EMBEDDING_MODEL": os.environ["GEMINI_EMBEDDING_MODEL"],
+              "GOOGLE_GENAI_USE_VERTEXAI": os.environ["GOOGLE_GENAI_USE_VERTEXAI"],
+              "GOOGLE_CLOUD_PROJECT": os.environ["GCP_PROJECT_ID"],
+              "GOOGLE_CLOUD_LOCATION": os.environ["VERTEX_AI_LOCATION"],
+              "GCS_RULEBOOKS_BUCKET": os.environ["GCS_RULEBOOKS_BUCKET"],
+              "MAX_UPLOAD_PDF_BYTES": "30408704",
+          }
+          if os.environ.get("CORS_ORIGINS"):
+              backend_env["CORS_ORIGINS"] = os.environ["CORS_ORIGINS"]
+
+          batch_env = {
+              "LOG_FORMAT": "json",
+              "LOG_LEVEL": os.environ["LOG_LEVEL"],
+              "MONGODB_DATABASE": os.environ["MONGODB_DATABASE"],
+              "QDRANT_URL": os.environ["QDRANT_URL"],
+              "QDRANT_COLLECTION_NAME": os.environ["QDRANT_COLLECTION_NAME"],
+              "QDRANT_VECTOR_SIZE": os.environ["QDRANT_VECTOR_SIZE"],
+              "GEMINI_EMBEDDING_MODEL": os.environ["GEMINI_EMBEDDING_MODEL"],
+              "GOOGLE_GENAI_USE_VERTEXAI": os.environ["GOOGLE_GENAI_USE_VERTEXAI"],
+              "GOOGLE_CLOUD_PROJECT": os.environ["GCP_PROJECT_ID"],
+              "GOOGLE_CLOUD_LOCATION": os.environ["VERTEX_AI_LOCATION"],
+              "GCS_RULEBOOKS_BUCKET": os.environ["GCS_RULEBOOKS_BUCKET"],
+          }
+
+          def write_yaml_map(path: str, mapping: dict[str, str]) -> None:
+              lines = [f"{k}: {json.dumps(v)}" for k, v in mapping.items()]
+              Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+          write_yaml_map("backend-env.yaml", backend_env)
+          write_yaml_map("batch-env.yaml", batch_env)
+          PY
+
+      - name: Deploy backend Cloud Run service
+        id: deploy-backend
+        env:
+          BACKEND_DIGEST: ${{ steps.build-backend.outputs.digest }}
+        run: |
+          set -euo pipefail
+          IMAGE_REF="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${GCP_ARTIFACT_REGISTRY_REPO}/backend@${BACKEND_DIGEST}"
+          SECRETS="MONGODB_URI=mongodb-uri:latest,QDRANT_API_KEY=qdrant-api-key:latest,AUTH_SECRET_KEY=auth-secret-key:latest"
+          if [ "${GOOGLE_GENAI_USE_VERTEXAI}" != "true" ]; then
+            SECRETS="${SECRETS},GEMINI_API_KEY=gemini-api-key:latest"
+          fi
+
+          gcloud run deploy "${CLOUD_RUN_BACKEND_SERVICE}" \
+            --project "${GCP_PROJECT_ID}" \
+            --region "${GCP_REGION}" \
+            --image "${IMAGE_REF}" \
+            --service-account "${API_SERVICE_ACCOUNT}" \
+            --env-vars-file backend-env.yaml \
+            --set-secrets "${SECRETS}" \
+            --memory 1Gi \
+            --cpu 1 \
+            --min-instances 0 \
+            --max-instances 2 \
+            --timeout 120s \
+            --allow-unauthenticated \
+            --quiet
+
+          BACKEND_URL="$(gcloud run services describe "${CLOUD_RUN_BACKEND_SERVICE}" \
+            --project "${GCP_PROJECT_ID}" \
+            --region "${GCP_REGION}" \
+            --format='value(status.url)')"
+          echo "url=${BACKEND_URL}" >> "${GITHUB_OUTPUT}"
+
+      - name: Deploy frontend Cloud Run service
+        id: deploy-frontend
+        env:
+          FRONTEND_DIGEST: ${{ steps.build-frontend.outputs.digest }}
+          BACKEND_URL: ${{ steps.deploy-backend.outputs.url }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          frontend_env = {
+              "BACKEND_ORIGIN": os.environ["BACKEND_URL"],
+              "CSP_CONNECT_ORIGIN": "",
+          }
+          lines = [f"{k}: {json.dumps(v)}" for k, v in frontend_env.items()]
+          Path("frontend-env.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+
+          IMAGE_REF="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${GCP_ARTIFACT_REGISTRY_REPO}/frontend@${FRONTEND_DIGEST}"
+          gcloud run deploy "${CLOUD_RUN_FRONTEND_SERVICE}" \
+            --project "${GCP_PROJECT_ID}" \
+            --region "${GCP_REGION}" \
+            --image "${IMAGE_REF}" \
+            --service-account "${FRONTEND_SERVICE_ACCOUNT}" \
+            --env-vars-file frontend-env.yaml \
+            --memory 256Mi \
+            --cpu 1 \
+            --min-instances 0 \
+            --max-instances 2 \
+            --allow-unauthenticated \
+            --quiet
+
+          FRONTEND_URL="$(gcloud run services describe "${CLOUD_RUN_FRONTEND_SERVICE}" \
+            --project "${GCP_PROJECT_ID}" \
+            --region "${GCP_REGION}" \
+            --format='value(status.url)')"
+          echo "url=${FRONTEND_URL}" >> "${GITHUB_OUTPUT}"
+
+      - name: Deploy batch worker Cloud Run job
+        env:
+          BATCH_DIGEST: ${{ steps.build-batch.outputs.digest }}
+        run: |
+          set -euo pipefail
+          IMAGE_REF="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${GCP_ARTIFACT_REGISTRY_REPO}/batch-worker@${BATCH_DIGEST}"
+          SECRETS="MONGODB_URI=mongodb-uri:latest,QDRANT_API_KEY=qdrant-api-key:latest"
+          if [ "${GOOGLE_GENAI_USE_VERTEXAI}" != "true" ]; then
+            SECRETS="${SECRETS},GEMINI_API_KEY=gemini-api-key:latest"
+          fi
+
+          gcloud run jobs deploy "${CLOUD_RUN_BATCH_JOB}" \
+            --project "${GCP_PROJECT_ID}" \
+            --region "${GCP_REGION}" \
+            --image "${IMAGE_REF}" \
+            --service-account "${BATCH_SERVICE_ACCOUNT}" \
+            --env-vars-file batch-env.yaml \
+            --set-secrets "${SECRETS}" \
+            --memory 1Gi \
+            --cpu 1 \
+            --task-timeout 900s \
+            --max-retries 1 \
+            --quiet
+
+      - name: Verify deployed health endpoints
+        env:
+          BACKEND_URL: ${{ steps.deploy-backend.outputs.url }}
+          FRONTEND_URL: ${{ steps.deploy-frontend.outputs.url }}
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 3 --retry-delay 5 "${BACKEND_URL}/health"
+          echo ""
+          curl -fsS --retry 3 --retry-delay 5 "${FRONTEND_URL}/health"
+          echo ""
+          echo "Deployed Frontend URL: ${FRONTEND_URL}"

@@ -437,9 +437,40 @@ def test_should_create_gemini_generator_or_fail_fast_when_credentials_missing() 
     # Arrange
     empty_settings = AiSettings(gemini_api_key=None, use_vertexai=False)
 
-    # Act / Assert
+    # Assert / Act
     with pytest.raises(DomainValidationError, match="Set GEMINI_API_KEY"):
         create_gemini_ai_generator(empty_settings)
+
+
+def test_should_forward_vertex_ai_project_and_location_when_creating_gemini_ai_generator(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    captured_kwargs: dict[str, object] = {}
+
+    def fake_genai_client(**kwargs: object) -> object:
+        captured_kwargs.update(kwargs)
+        return object()
+
+    monkeypatch.setattr("boardgamerules.ai.generator.genai.Client", fake_genai_client)
+    settings = AiSettings.from_env(
+        {
+            "GOOGLE_GENAI_USE_VERTEXAI": "true",
+            "GOOGLE_CLOUD_PROJECT": "demo-project",
+            "GOOGLE_CLOUD_LOCATION": "europe-west4",
+        }
+    )
+
+    # Act
+    generator = create_gemini_ai_generator(settings)
+
+    # Assert
+    assert isinstance(generator, GeminiAiRuleGenerator)
+    assert captured_kwargs == {
+        "vertexai": True,
+        "project": "demo-project",
+        "location": "europe-west4",
+    }
 
 
 def test_should_validate_domain_model_invariants_and_markdown_generation() -> None:

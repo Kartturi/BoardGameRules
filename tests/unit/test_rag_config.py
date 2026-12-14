@@ -137,3 +137,35 @@ def test_should_select_gemini_or_deterministic_embedder_based_on_api_key() -> No
         create_embedding_provider_from_settings(real_key_settings),
         GeminiEmbeddingProvider,
     )
+
+
+def test_should_select_vertex_ai_embedding_provider_and_forward_project_location_when_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    captured_kwargs: dict[str, object] = {}
+
+    def fake_genai_client(**kwargs: object) -> object:
+        captured_kwargs.update(kwargs)
+        return object()
+
+    monkeypatch.setattr("boardgamerules.rag.config.genai.Client", fake_genai_client)
+    settings = RagSettings.from_env(
+        {
+            **_VALID_ENV,
+            "GOOGLE_GENAI_USE_VERTEXAI": "true",
+            "GOOGLE_CLOUD_PROJECT": "demo-project",
+            "GOOGLE_CLOUD_LOCATION": "europe-west4",
+        }
+    )
+
+    # Act
+    provider = create_embedding_provider_from_settings(settings)
+
+    # Assert
+    assert isinstance(provider, GeminiEmbeddingProvider)
+    assert captured_kwargs == {
+        "vertexai": True,
+        "project": "demo-project",
+        "location": "europe-west4",
+    }

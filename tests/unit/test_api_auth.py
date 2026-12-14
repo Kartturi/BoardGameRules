@@ -23,6 +23,7 @@ from boardgamerules.api.auth import (
 from boardgamerules.api.config import (
     ApiSettings,
     AuthMode,
+    assert_safe_cloud_runtime_storage,
     assert_safe_runtime_auth_mode,
 )
 from boardgamerules.api.upload import ManualUploadService, UploadSizeLimitMiddleware
@@ -268,6 +269,7 @@ async def test_should_upsert_user_preserving_id_and_recover_from_concurrent_race
         google_oauth_client_id="client-123",
         auth_secret_key=_STRONG_SECRET,
         admin_emails=("admin@example.com",),
+        allowed_emails=("player@example.com",),
     )
     token_manager = SessionTokenManager(secret_key=_STRONG_SECRET)
     verifier = _FakeGoogleVerifier(
@@ -521,3 +523,262 @@ async def test_should_wire_primary_catalog_finder_without_gemini_key() -> None:
     # Assert
     assert isinstance(fetcher, InternetRulebookFetcher)
     assert isinstance(fetcher._url_finder, OneJourOneJeuUrlFinder)
+
+
+def test_should_load_allowed_emails_and_default_enforce_allowlist_true_in_api_settings() -> None:
+    # Arrange
+    environ = {
+        "ALLOWED_EMAILS": "Alice@Example.com, bob@example.com , alice@example.com",
+    }
+
+    # Act
+    defaults = ApiSettings.from_env(environ={})
+    loaded = ApiSettings.from_env(environ=environ)
+
+    # Assert
+    assert defaults.enforce_email_allowlist is True
+    assert defaults.allowed_emails == ()
+    assert loaded.enforce_email_allowlist is True
+    assert loaded.allowed_emails == ("alice@example.com", "bob@example.com")
+
+
+@pytest.mark.parametrize(
+    "invalid_emails",
+    [
+        ("not-an-email",),
+        ("missing-domain@",),
+        ("@missing-local.com",),
+        ("two@@example.com",),
+    ],
+)
+def test_should_reject_invalid_emails_in_allowed_emails_setting(
+    invalid_emails: tuple[str, ...],
+) -> None:
+    # Arrange / Act / Assert
+    with pytest.raises(ValidationError):
+        ApiSettings(allowed_emails=invalid_emails)
+
+
+def test_should_fail_fast_when_cloud_run_api_service_is_missing_gcs_bucket() -> None:
+    # Arrange
+    missing_bucket = ApiSettings(
+        auth_mode=AuthMode.GOOGLE,
+        google_oauth_client_id="client-123",
+        auth_secret_key=_STRONG_SECRET,
+    )
+    with_bucket = ApiSettings(
+        auth_mode=AuthMode.GOOGLE,
+        google_oauth_client_id="client-123",
+        auth_secret_key=_STRONG_SECRET,
+        gcs_rulebooks_bucket="boardgamerules-pdfs",
+    )
+
+    # Act / Assert
+    assert_safe_cloud_runtime_storage(missing_bucket, environ={})
+    assert_safe_cloud_runtime_storage(with_bucket, environ={"K_SERVICE": "boardgamerules-api"})
+    with pytest.raises(DomainValidationError, match="GCS_RULEBOOKS_BUCKET"):
+        assert_safe_cloud_runtime_storage(
+            missing_bucket, environ={"K_SERVICE": "boardgamerules-api"}
+        )
+
+
+@pytest.mark.anyio
+async def test_should_deny_non_allowlisted_google_login_without_persisting_user() -> None:
+    # Arrange
+    repo = InMemoryUserRepository()
+    settings = ApiSettings(
+        auth_mode=AuthMode.GOOGLE,
+        google_oauth_client_id="client-123",
+        auth_secret_key=_STRONG_SECRET,
+        admin_emails=("admin@example.com",),
+        allowed_emails=("friend@example.com",),
+    )
+    auth_service = AuthService(
+        settings=settings,
+        user_repo=repo,
+        token_manager=SessionTokenManager(secret_key=_STRONG_SECRET),
+        google_verifier=_FakeGoogleVerifier(
+            VerifiedGoogleIdentity(
+                google_sub="sub-unlisted",
+                email="stranger@example.com",
+                display_name="Stranger",
+            )
+        ),
+    )
+
+    # Act / Assert
+    with pytest.raises(AuthorizationError, match="not authorized"):
+        await auth_service.login_with_google("stranger-token")
+    assert await repo.get_user_by_google_sub("sub-unlisted") is None
+
+
+@pytest.mark.anyio
+async def test_should_allow_admin_and_allowlisted_emails_and_fail_closed_when_empty() -> None:
+    # Arrange
+    repo = InMemoryUserRepository()
+    empty_allowlist_settings = ApiSettings(
+        auth_mode=AuthMode.GOOGLE,
+        google_oauth_client_id="client-123",
+        auth_secret_key=_STRONG_SECRET,
+    )
+    empty_auth_service = AuthService(
+        settings=empty_allowlist_settings,
+        user_repo=repo,
+        token_manager=SessionTokenManager(secret_key=_STRONG_SECRET),
+        google_verifier=_FakeGoogleVerifier(
+            VerifiedGoogleIdentity(
+                google_sub="sub-anyone",
+                email="anyone@example.com",
+                display_name="Anyone",
+            )
+        ),
+    )
+
+    # Act / Assert: empty allowlist in google mode fails closed
+    with pytest.raises(AuthorizationError, match="not authorized"):
+        await empty_auth_service.login_with_google("anyone-token")
+
+    # Arrange: admin + allowlisted emails are both permitted
+    allowlist_settings = ApiSettings(
+        auth_mode=AuthMode.GOOGLE,
+        google_oauth_client_id="client-123",
+        auth_secret_key=_STRONG_SECRET,
+        admin_emails=("admin@example.com",),
+        allowed_emails=("player@example.com",),
+    )
+    admin_auth = AuthService(
+        settings=allowlist_settings,
+        user_repo=repo,
+        token_manager=SessionTokenManager(secret_key=_STRONG_SECRET),
+        google_verifier=_FakeGoogleVerifier(
+            VerifiedGoogleIdentity(
+                google_sub="sub-admin",
+                email="admin@example.com",
+                display_name="Admin",
+            )
+        ),
+    )
+    player_auth = AuthService(
+        settings=allowlist_settings,
+        user_repo=repo,
+        token_manager=SessionTokenManager(secret_key=_STRONG_SECRET),
+        google_verifier=_FakeGoogleVerifier(
+            VerifiedGoogleIdentity(
+                google_sub="sub-player",
+                email="player@example.com",
+                display_name="Player",
+            )
+        ),
+    )
+
+    # Act
+    admin_session = await admin_auth.login_with_google("admin-token")
+    player_session = await player_auth.login_with_google("player-token")
+
+    # Assert
+    assert admin_auth.is_admin(admin_session.user) is True
+    assert player_auth.is_admin(player_session.user) is False
+
+
+@pytest.mark.anyio
+async def test_should_revoke_existing_jwt_session_when_email_is_removed_from_allowlist() -> None:
+    # Arrange
+    repo = InMemoryUserRepository()
+    token_manager = SessionTokenManager(secret_key=_STRONG_SECRET)
+    initial_settings = ApiSettings(
+        auth_mode=AuthMode.GOOGLE,
+        google_oauth_client_id="client-123",
+        auth_secret_key=_STRONG_SECRET,
+        allowed_emails=("player@example.com",),
+    )
+    initial_auth = AuthService(
+        settings=initial_settings,
+        user_repo=repo,
+        token_manager=token_manager,
+        google_verifier=_FakeGoogleVerifier(
+            VerifiedGoogleIdentity(
+                google_sub="sub-player",
+                email="player@example.com",
+                display_name="Player",
+            )
+        ),
+    )
+    session = await initial_auth.login_with_google("player-token")
+
+    updated_settings = ApiSettings(
+        auth_mode=AuthMode.GOOGLE,
+        google_oauth_client_id="client-123",
+        auth_secret_key=_STRONG_SECRET,
+        allowed_emails=("other@example.com",),
+    )
+    updated_auth = AuthService(
+        settings=updated_settings,
+        user_repo=repo,
+        token_manager=token_manager,
+    )
+
+    # Act / Assert
+    with pytest.raises(AuthorizationError, match="not authorized"):
+        await updated_auth.get_authenticated_user(session.access_token)
+
+
+@pytest.mark.anyio
+async def test_should_allow_any_verified_google_email_when_allowlist_enforcement_is_off() -> None:
+    # Arrange
+    repo = InMemoryUserRepository()
+    settings = ApiSettings(
+        auth_mode=AuthMode.GOOGLE,
+        google_oauth_client_id="client-123",
+        auth_secret_key=_STRONG_SECRET,
+        enforce_email_allowlist=False,
+    )
+    auth_service = AuthService(
+        settings=settings,
+        user_repo=repo,
+        token_manager=SessionTokenManager(secret_key=_STRONG_SECRET),
+        google_verifier=_FakeGoogleVerifier(
+            VerifiedGoogleIdentity(
+                google_sub="sub-public",
+                email="public@example.com",
+                display_name="Public Player",
+            )
+        ),
+    )
+
+    # Act
+    session = await auth_service.login_with_google("public-token")
+
+    # Assert
+    assert session.user.email == "public@example.com"
+
+
+@pytest.mark.anyio
+async def test_should_enforce_allowlist_in_dev_local_when_configured_and_allow_when_empty() -> None:
+    # Arrange
+    repo = InMemoryUserRepository()
+    token_manager = SessionTokenManager(secret_key=_STRONG_SECRET)
+    open_dev_auth = AuthService(
+        settings=ApiSettings(auth_mode=AuthMode.DEV_LOCAL),
+        user_repo=repo,
+        token_manager=token_manager,
+    )
+    restricted_dev_auth = AuthService(
+        settings=ApiSettings(
+            auth_mode=AuthMode.DEV_LOCAL,
+            allowed_emails=("allowed@localhost.local",),
+        ),
+        user_repo=repo,
+        token_manager=token_manager,
+    )
+
+    # Act / Assert
+    open_session = await open_dev_auth.login_dev_local("anyone@localhost.local", "Anyone")
+    assert open_session.user.email == "anyone@localhost.local"
+
+    allowed_session = await restricted_dev_auth.login_dev_local(
+        "allowed@localhost.local", "Allowed"
+    )
+    assert allowed_session.user.email == "allowed@localhost.local"
+
+    with pytest.raises(AuthorizationError, match="not authorized"):
+        await restricted_dev_auth.login_dev_local("blocked@localhost.local", "Blocked")

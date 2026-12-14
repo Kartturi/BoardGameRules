@@ -26,6 +26,7 @@ https://github.com/user-attachments/assets/699b5911-a5e7-4e8a-b80b-1b0d8c628c1e
 - **[CONCEPTS.md](CONCEPTS.md)**: Auto-collected glossary of `[AI Engineering]`, `[System Design]`, and `[Design Pattern]` `# CONCEPT:` annotations across the codebase.
 - **[AGENTS.md](AGENTS.md)**: Engineering standards, Clean Code principles, and task workflow.
 - **[tasks/README.md](tasks/README.md)**: Active task backlog and completed tasks (`tasks/done/`).
+- **[docs/gcp-deployment.md](docs/gcp-deployment.md)**: Step-by-step GCP Cloud Run deployment, OIDC Workload Identity Federation, Secret Manager, and allowlist setup guide.
 
 ## Quick Commands (`uv`)
 ```bash

@@ -71,12 +71,14 @@ class AuthService:
         self._token_manager = token_manager
         self._google_verifier = google_verifier
         self._admin_emails = frozenset(settings.admin_emails)
+        self._permitted_login_emails = frozenset(settings.allowed_emails) | self._admin_emails
 
     async def login_with_google(self, id_token: str) -> AuthSession:
         if self._settings.auth_mode != AuthMode.GOOGLE or self._google_verifier is None:
             raise AuthorizationError("Google OAuth login is not enabled in this environment.")
 
         identity = await self._google_verifier.verify_id_token(id_token)
+        self._assert_email_allowed(identity.email, auth_mode=AuthMode.GOOGLE)
         profile = await self._upsert_user(
             google_sub=identity.google_sub,
             email=identity.email,
@@ -89,6 +91,7 @@ class AuthService:
             raise AuthorizationError("Local developer login is disabled when AUTH_MODE=google.")
 
         identity = self._build_dev_local_identity(email, display_name)
+        self._assert_email_allowed(identity.email, auth_mode=AuthMode.DEV_LOCAL)
         profile = await self._upsert_user(
             google_sub=identity.google_sub,
             email=identity.email,
@@ -101,12 +104,29 @@ class AuthService:
         profile = await self._user_repo.get_user_by_id(user_id)
         if profile is None:
             raise AuthenticationError("Authenticated user profile was not found.")
+        self._assert_email_allowed(profile.email, auth_mode=self._settings.auth_mode)
         return profile
 
     def is_admin(self, user: UserProfile) -> bool:
         if self._settings.auth_mode == AuthMode.DEV_LOCAL and not self._admin_emails:
             return True
         return user.email.lower() in self._admin_emails
+
+    # CONCEPT: [System Design] Default-Deny Login Allowlist (Fail-Closed Access Control)
+    # Checking the caller's email against an explicit allowlist (including admins) on every
+    # login and session check ensures only approved accounts can access the app in production,
+    # never saving unauthorized profiles and revoking existing JWTs as soon as an email is removed.
+    def _assert_email_allowed(self, email: str, *, auth_mode: AuthMode) -> None:
+        if not self._settings.enforce_email_allowlist:
+            return
+        if self._settings.auth_mode == AuthMode.DEV_LOCAL and not self._permitted_login_emails:
+            return
+        if email.strip().lower() not in self._permitted_login_emails:
+            logger.warning(
+                "Blocked unauthorized login or session request",
+                extra={"auth_mode": auth_mode.value, "reason": "email_not_allowlisted"},
+            )
+            raise AuthorizationError("Your account is not authorized to access this application.")
 
     def _build_dev_local_identity(self, email: str, display_name: str) -> VerifiedGoogleIdentity:
         normalized_email = _normalize_email(email)

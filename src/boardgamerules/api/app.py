@@ -24,6 +24,7 @@ from boardgamerules.api.auth import (
 from boardgamerules.api.config import (
     ApiSettings,
     AuthMode,
+    assert_safe_cloud_runtime_storage,
     assert_safe_runtime_auth_mode,
 )
 from boardgamerules.api.dependencies import AppDependencies
@@ -37,7 +38,7 @@ from boardgamerules.api.routes import (
 from boardgamerules.api.routes.admin import UPLOAD_MANUAL_PATH
 from boardgamerules.api.schemas import HealthResponse
 from boardgamerules.api.upload import ManualUploadService, UploadSizeLimitMiddleware
-from boardgamerules.batch.storage import LocalPdfStorage
+from boardgamerules.batch.gcs_storage import create_pdf_storage
 from boardgamerules.db.mongo import open_nosql_repository
 from boardgamerules.domain.ai import GeneratedRuleAnswer, GeneratedRulebook, QuickRecap
 from boardgamerules.domain.contracts import (
@@ -134,7 +135,7 @@ def _configure_middlewares(app: FastAPI, settings: ApiSettings) -> None:
         CORSMiddleware,
         allow_origins=list(settings.cors_origins),
         allow_credentials=False,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
     )
 
@@ -190,10 +191,21 @@ async def _build_runtime_dependencies(
 
 def _load_runtime_settings(api_settings: ApiSettings) -> _RuntimeSettings:
     assert_safe_runtime_auth_mode(api_settings)
+    assert_safe_cloud_runtime_storage(api_settings)
     if api_settings.auth_mode == AuthMode.DEV_LOCAL and not api_settings.admin_emails:
         logger.warning(
             "Running in dev_local mode with ADMIN_EMAILS unset; "
             "local dev sessions have administrator privileges",
+            extra={"auth_mode": str(api_settings.auth_mode)},
+        )
+    if (
+        api_settings.auth_mode == AuthMode.GOOGLE
+        and api_settings.enforce_email_allowlist
+        and not (api_settings.allowed_emails or api_settings.admin_emails)
+    ):
+        logger.warning(
+            "Running in google auth mode with ENFORCE_EMAIL_ALLOWLIST=true and no "
+            "ALLOWED_EMAILS or ADMIN_EMAILS configured; all logins will be denied",
             extra={"auth_mode": str(api_settings.auth_mode)},
         )
 
@@ -231,7 +243,10 @@ def _assemble_app_dependencies(
         runtime_settings.fetcher,
         http_client,
     )
-    pdf_storage = LocalPdfStorage(base_dir=runtime_settings.api.rulebooks_dir)
+    pdf_storage = create_pdf_storage(
+        base_dir=runtime_settings.api.rulebooks_dir,
+        gcs_bucket=runtime_settings.api.gcs_rulebooks_bucket,
+    )
 
     orchestrator = RuleOrchestrator(
         OrchestratorDependencies(

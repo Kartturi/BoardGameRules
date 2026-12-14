@@ -28,6 +28,8 @@ class AiSettings(BaseAppSettings):
         default=False,
         validation_alias=AliasChoices("GOOGLE_GENAI_USE_VERTEXAI", "use_vertexai"),
     )
+    google_cloud_project: OptionalStr = None
+    google_cloud_location: OptionalStr = None
     temperature: NonBoolFloat = Field(default=_DEFAULT_TEMPERATURE, ge=0.0, le=2.0)
     max_output_tokens: NonBoolInt = Field(default=_DEFAULT_MAX_OUTPUT_TOKENS, ge=256)
     max_context_chars: NonBoolInt = Field(default=_DEFAULT_MAX_CONTEXT_CHARS, ge=500)

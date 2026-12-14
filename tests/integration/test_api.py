@@ -288,6 +288,7 @@ async def test_should_login_with_google_oauth_persist_user_and_block_dev_login_i
         google_oauth_client_id="prod-client.apps.googleusercontent.com",
         auth_secret_key=_TEST_SECRET,
         admin_emails=("admin@example.com",),
+        allowed_emails=("player@example.com",),
         rulebooks_dir=tmp_path,
     )
     verifier = _FakeGoogleVerifier(
@@ -555,6 +556,7 @@ async def test_should_reject_non_admin_invalid_pdf_magic_and_oversized_upload(
         auth_mode=AuthMode.DEV_LOCAL,
         auth_secret_key=_TEST_SECRET,
         admin_emails=("boss@localhost.local",),
+        allowed_emails=("player@localhost.local",),
         rulebooks_dir=tmp_path,
         max_upload_pdf_bytes=2048,
     )
@@ -674,3 +676,29 @@ async def test_should_return_404_when_ai_rejects_unknown_game(tmp_path: Path) ->
     # Assert
     assert response.status_code == 404
     assert "blorbxyz" in response.json()["detail"]
+
+
+@pytest.mark.anyio
+async def test_should_allow_delete_method_in_cors_preflight_response(tmp_path: Path) -> None:
+    # Arrange
+    cors_settings = ApiSettings(
+        auth_mode=AuthMode.DEV_LOCAL,
+        cors_origins=("http://localhost:5173",),
+        rulebooks_dir=tmp_path,
+    )
+
+    # Act
+    async with _open_test_api(tmp_path, settings=cors_settings) as (client, _, _):
+        response = await client.options(
+            "/api/v1/history/entry-123",
+            headers={
+                "Origin": "http://localhost:5173",
+                "Access-Control-Request-Method": "DELETE",
+                "Access-Control-Request-Headers": "Authorization",
+            },
+        )
+
+    # Assert
+    assert response.status_code == 200
+    allowed_methods = response.headers.get("access-control-allow-methods", "")
+    assert "DELETE" in allowed_methods

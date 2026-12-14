@@ -12,9 +12,9 @@ from boardgamerules.domain.contracts import PdfStorage
 from boardgamerules.domain.exceptions import DomainValidationError, StorageOperationError
 from boardgamerules.domain.validators import validate_safe_file_key
 
-_INCOMING_DIR_NAME = "incoming"
-_PROCESSED_DIR_NAME = "processed"
-_FAILED_DIR_NAME = "failed"
+INCOMING_DIR_NAME = "incoming"
+PROCESSED_DIR_NAME = "processed"
+FAILED_DIR_NAME = "failed"
 logger = logging.getLogger(__name__)
 
 
@@ -25,9 +25,9 @@ logger = logging.getLogger(__name__)
 class LocalPdfStorage(PdfStorage):
     def __init__(self, base_dir: Path) -> None:
         self._base_dir = base_dir.resolve()
-        self._incoming_dir = self._base_dir / _INCOMING_DIR_NAME
-        self._processed_dir = self._base_dir / _PROCESSED_DIR_NAME
-        self._failed_dir = self._base_dir / _FAILED_DIR_NAME
+        self._incoming_dir = self._base_dir / INCOMING_DIR_NAME
+        self._processed_dir = self._base_dir / PROCESSED_DIR_NAME
+        self._failed_dir = self._base_dir / FAILED_DIR_NAME
         self._create_folders()
 
     async def list_unprocessed_keys(self) -> tuple[str, ...]:
@@ -40,7 +40,7 @@ class LocalPdfStorage(PdfStorage):
     async def save_incoming_pdf(self, file_key: str, pdf_bytes: bytes) -> None:
         if not pdf_bytes:
             raise DomainValidationError("pdf_bytes cannot be empty.")
-        _require_incoming_pdf_key(file_key)
+        require_incoming_pdf_key(file_key)
         destination = self._resolve_safe_path(file_key)
         await asyncio.to_thread(self._write_file_atomically, destination, pdf_bytes, file_key)
         logger.debug(
@@ -76,7 +76,7 @@ class LocalPdfStorage(PdfStorage):
     def _list_incoming_pdf_keys(self) -> tuple[str, ...]:
         try:
             keys = [
-                f"{_INCOMING_DIR_NAME}/{entry.name}"
+                f"{INCOMING_DIR_NAME}/{entry.name}"
                 for entry in self._incoming_dir.iterdir()
                 if _is_pdf_file(entry)
             ]
@@ -140,10 +140,10 @@ def _is_pdf_file(entry: Path) -> bool:
     return not entry.is_symlink() and entry.is_file() and entry.suffix.lower() == ".pdf"
 
 
-def _require_incoming_pdf_key(file_key: str) -> None:
+def require_incoming_pdf_key(file_key: str) -> None:
     validate_safe_file_key(file_key)
     parts = PurePosixPath(file_key).parts
-    if len(parts) != 2 or parts[0] != _INCOMING_DIR_NAME or not parts[1].lower().endswith(".pdf"):
+    if len(parts) != 2 or parts[0] != INCOMING_DIR_NAME or not parts[1].lower().endswith(".pdf"):
         raise DomainValidationError(
             "Incoming PDF file_key must match 'incoming/<filename>.pdf' without subdirectories."
         )

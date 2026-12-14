@@ -24,6 +24,7 @@ _MAX_SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
 _DEFAULT_MAX_UPLOAD_PDF_BYTES = 50 * 1024 * 1024
 _DEFAULT_CORS_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
 _CLOUD_RUNTIME_ENV_KEYS = ("K_SERVICE", "CLOUD_RUN_JOB", "K_REVISION")
+_CLOUD_SERVICE_ENV_KEYS = ("K_SERVICE", "K_REVISION")
 
 
 class AuthMode(StrEnum):
@@ -46,19 +47,29 @@ class ApiSettings(BaseAppSettings):
         le=_MAX_SESSION_TTL_SECONDS,
     )
     admin_emails: CommaSeparatedTuple = ()
+    allowed_emails: CommaSeparatedTuple = ()
+    enforce_email_allowlist: bool = True
     cors_origins: CommaSeparatedTuple = _DEFAULT_CORS_ORIGINS
     rulebooks_dir: Path = PROJECT_ROOT / "data" / "rulebooks"
+    gcs_rulebooks_bucket: OptionalStr = None
     max_upload_pdf_bytes: NonBoolInt = Field(default=_DEFAULT_MAX_UPLOAD_PDF_BYTES, ge=1024)
     port: NonBoolInt = Field(default=8080, ge=1, le=65535)
 
-    @field_validator("admin_emails")
+    @field_validator("admin_emails", "allowed_emails")
     @classmethod
-    def _normalize_admin_emails(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+    def _normalize_email_list(cls, value: tuple[str, ...]) -> tuple[str, ...]:
         normalized: list[str] = []
         for email in value:
             cleaned = email.strip().lower()
-            if "@" not in cleaned or any(ch.isspace() for ch in cleaned):
-                raise ValueError(f"Invalid email in ADMIN_EMAILS: '{email}'.")
+            local_part, sep, domain_part = cleaned.partition("@")
+            if (
+                not sep
+                or not local_part
+                or not domain_part
+                or "@" in domain_part
+                or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in cleaned)
+            ):
+                raise ValueError(f"Invalid email address: '{email}'.")
             normalized.append(cleaned)
         return tuple(dict.fromkeys(normalized))
 
@@ -97,4 +108,19 @@ def assert_safe_runtime_auth_mode(
         raise DomainValidationError(
             f"AUTH_MODE=dev_local is forbidden in cloud runtimes (detected: {joined}). "
             "Set AUTH_MODE=google with GOOGLE_OAUTH_CLIENT_ID and AUTH_SECRET_KEY."
+        )
+
+
+def assert_safe_cloud_runtime_storage(
+    settings: ApiSettings,
+    environ: Mapping[str, str] | None = None,
+) -> None:
+    if settings.gcs_rulebooks_bucket:
+        return
+    runtime_env = os.environ if environ is None else environ
+    detected_keys = [key for key in _CLOUD_SERVICE_ENV_KEYS if runtime_env.get(key)]
+    if detected_keys:
+        joined = ", ".join(detected_keys)
+        raise DomainValidationError(
+            f"GCS_RULEBOOKS_BUCKET is required in Cloud Run services (detected: {joined})."
         )

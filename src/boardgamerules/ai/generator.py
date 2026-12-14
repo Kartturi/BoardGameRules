@@ -218,7 +218,12 @@ class GeminiAiRuleGenerator(AiRuleGenerator):
 
 def create_gemini_ai_generator(settings: AiSettings) -> GeminiAiRuleGenerator:
     if settings.use_vertexai:
-        client = genai.Client(vertexai=True)
+        client_kwargs: dict[str, Any] = {"vertexai": True}
+        if settings.google_cloud_project:
+            client_kwargs["project"] = settings.google_cloud_project
+        if settings.google_cloud_location:
+            client_kwargs["location"] = settings.google_cloud_location
+        client = genai.Client(**client_kwargs)
     elif settings.gemini_api_key:
         client = genai.Client(api_key=settings.gemini_api_key)
     else:
